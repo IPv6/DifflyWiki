@@ -193,7 +193,6 @@ Link your main notes here
 		importFailed: 'Import failed: {error}',
 		saved: 'Saved successfully',
 		saveFailed: 'Could not save: {error}',
-		saveOtherFile: 'The chosen file is not the one this wiki was opened from:\n{path}\n\nSave into the chosen file anyway?',
 		saveClickAgain: 'Click Save once more to save into the chosen file.',
 	};
 	window.STRINGS = window.STRINGS || {};
@@ -468,12 +467,7 @@ Link your main notes here
 	// wiki's own file. Later saves write straight into it. The choice is remembered per page
 	// address in IndexedDB, so after a browser restart the browser only asks once to allow
 	// editing the file again.
-	// An Open dialog, not a Save dialog: Chrome's Save dialog empties a chosen existing file
-	// at once, before the page can check it. The dialog can't open in this wiki's own folder
-	// (only in the last one it used), so before the first write in a session the chosen file
-	// must still hold the notes this page was opened with, or the user confirms.
 	let saveFileHandle = null;
-	let saveFileChecked = false;
 	const SAVE_FILE_KEY = location.href.split('#')[0];
 	const canSaveToFile = () => location.protocol === 'file:' && typeof window.showOpenFilePicker === 'function';
 	const fileHandles = mode => new Promise((resolve, reject) => {
@@ -487,12 +481,6 @@ Link your main notes here
 			const get = store.get(SAVE_FILE_KEY);
 			get.onsuccess = () => { saveFileHandle = saveFileHandle || get.result || null; };
 		}).catch(() => {}); // no IndexedDB (private window...): the dialog just asks again
-	}
-
-	// Where this page was opened from, for messages: the file path, or the address
-	function openedFrom() {
-		try { return location.protocol === 'file:' ? decodeURIComponent(location.pathname) : SAVE_FILE_KEY; }
-		catch (e) { return SAVE_FILE_KEY; }
 	}
 
 	// Write permission for the chosen file. The browser may refuse to ask when the Save click
@@ -513,16 +501,6 @@ Link your main notes here
 			if (!handle) {
 				[handle] = await window.showOpenFilePicker({ id: 'diffly-wiki',
 					types: [{ description: 'HTML', accept: { 'text/html': ['.html', '.htm'] } }] });
-				saveFileChecked = false;
-			}
-			if (!saveFileChecked) {
-				const openedNotes = pristineRoot.querySelector('#' + VAULT_ID).textContent;
-				if (!(await (await handle.getFile()).text()).includes(openedNotes) && !confirm(t('saveOtherFile', { path: openedFrom() }))) {
-					saveFileHandle = null;
-					fileHandles('readwrite').then(store => store.delete(SAVE_FILE_KEY)).catch(() => {});
-					throw new DOMException('Not confirmed', 'AbortError');
-				}
-				saveFileChecked = true;
 				saveFileHandle = handle;
 				fileHandles('readwrite').then(store => store.put(handle, SAVE_FILE_KEY)).catch(() => {});
 			}
