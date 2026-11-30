@@ -193,6 +193,7 @@ Link your main notes here
 		importFailed: 'Import failed: {error}',
 		saved: 'Saved successfully',
 		saveFailed: 'Could not save: {error}',
+		saveOtherFile: 'The chosen file is not the one this wiki was opened from:\n{path}\n\nSave into the chosen file anyway?',
 	};
 	window.STRINGS = window.STRINGS || {};
 	for (const key in EN_STRINGS) if (!(key in STRINGS)) STRINGS[key] = EN_STRINGS[key];
@@ -465,7 +466,11 @@ Link your main notes here
 	// The first Save asks which file to save into: pick this wiki's own file. Later saves
 	// write straight into it. The choice is remembered per page address in IndexedDB, so
 	// after a browser restart the browser only asks once to allow editing the file again.
+	// The picker can't open in this wiki's own folder (only in the last one it used), so a
+	// new copy elsewhere is easy to make by mistake: before the first write in a session,
+	// the chosen file must still hold the notes this page was opened with, or the user confirms.
 	let saveFileHandle = null;
+	let saveFileChecked = false;
 	const SAVE_FILE_KEY = location.href.split('#')[0];
 	const fileHandles = mode => new Promise((resolve, reject) => {
 		const open = indexedDB.open('diffly-wiki', 1);
@@ -480,14 +485,32 @@ Link your main notes here
 		}).catch(() => {}); // no IndexedDB (private window...): the picker just asks again
 	}
 
+	// Where this page was opened from, for messages: the file path, or the address
+	function openedFrom() {
+		try { return location.protocol === 'file:' ? decodeURIComponent(location.pathname) : SAVE_FILE_KEY; }
+		catch (e) { return SAVE_FILE_KEY; }
+	}
+
 	function saveToFile(html, done) {
 		if (!window.showSaveFilePicker) return false;
 		(async () => {
 			let handle = saveFileHandle;
 			if (handle && await handle.requestPermission({ mode: 'readwrite' }) !== 'granted') handle = null;
 			if (!handle) {
-				handle = await window.showSaveFilePicker({ suggestedName: exportFilename(),
+				handle = await window.showSaveFilePicker({ id: 'diffly-wiki', suggestedName: exportFilename(),
 					types: [{ description: 'HTML', accept: { 'text/html': ['.html', '.htm'] } }] });
+				saveFileChecked = false;
+			}
+			if (!saveFileChecked) {
+				const current = await handle.getFile();
+				const openedNotes = pristineRoot.querySelector('#' + VAULT_ID).textContent;
+				if (!(await current.text()).includes(openedNotes) && !confirm(t('saveOtherFile', { path: openedFrom() }))) {
+					if (!current.size) try { await handle.remove?.(); } catch (e) { /* leave the empty file */ }
+					saveFileHandle = null;
+					fileHandles('readwrite').then(store => store.delete(SAVE_FILE_KEY)).catch(() => {});
+					throw new DOMException('Not confirmed', 'AbortError');
+				}
+				saveFileChecked = true;
 				saveFileHandle = handle;
 				fileHandles('readwrite').then(store => store.put(handle, SAVE_FILE_KEY)).catch(() => {});
 			}

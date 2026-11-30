@@ -360,23 +360,43 @@ await check('save: TiddlyStow v1 customSaver, success and failure', async () => 
   return ok && failed && downloads.length === 1 || { got, waiting, lastAlert };
 });
 
-await check('save: into a picked file, picked only once (File System Access)', async () => {
-  const writes = []; let picks = 0;
-  const handle = { requestPermission: async () => 'granted',
-                   createWritable: async () => ({ write: async text => { writes.push(text); }, close: async () => {} }) };
-  const picker = window.showSaveFilePicker;
-  window.showSaveFilePicker = async () => { picks++; return handle; };
+await check('save: into a picked file (File System Access): same file, other file, cancel', async () => {
+  const opened = pristineRoot.querySelector('#' + VAULT_ID).textContent;
+  const fakeFile = (content, log) => ({
+    removed: false, content,
+    requestPermission: async () => 'granted',
+    getFile: async function () { return { size: this.content.length, text: async () => this.content }; },
+    remove: async function () { this.removed = true; },
+    createWritable: async function () { return { write: async text => { log.push(text); this.content = text; }, close: async () => {} }; },
+  });
+  const picker = window.showSaveFilePicker, ask = window.confirm, r = {};
+  let picks = 0, asked = 0, answer = true, next;
+  window.showSaveFilePicker = async () => { picks++; return next; };
+  window.confirm = () => { asked++; return answer; };
+  // the wiki's own file: written without a question, then reused without picking again
+  const same = [];
+  next = fakeFile('<html>' + opened + '</html>', same);
   saveFileHandle = null; downloads = [];
   createNewNote('file 1'); downloadSelf(); await sleep(50);
-  const first = writes.length === 1 && !hasUnsavedChanges();
   createNewNote('file 2'); downloadSelf(); await sleep(50);
-  const second = writes.length === 2 && picks === 1 && writes[1] === buildExportHtml();
+  r.sameFile = same.length === 2 && picks === 1 && asked === 0 && same[1] === buildExportHtml() && !hasUnsavedChanges();
+  // a new empty file elsewhere, declined: nothing written, the empty file removed, choice forgotten
+  const other = [];
+  next = fakeFile('', other); answer = false;
+  saveFileHandle = null; picks = 0; asked = 0;
+  createNewNote('file 3'); lastAlert = null; downloadSelf(); await sleep(50);
+  r.declined = other.length === 0 && asked === 1 && next.removed && saveFileHandle === null && hasUnsavedChanges() && lastAlert === null;
+  // the same other file, accepted: written
+  answer = true;
+  downloadSelf(); await sleep(50);
+  r.accepted = other.length === 1 && asked === 2 && !hasUnsavedChanges();
+  // picker closed: nothing written, no message
   window.showSaveFilePicker = async () => { throw new DOMException('closed', 'AbortError'); };
   saveFileHandle = null; lastAlert = null;
-  createNewNote('file 3'); downloadSelf(); await sleep(50);
-  const cancelled = lastAlert === null && hasUnsavedChanges();
-  window.showSaveFilePicker = picker; saveFileHandle = null;
-  return first && second && cancelled && downloads.length === 0 || { writes: writes.length, picks, lastAlert, downloads };
+  createNewNote('file 4'); downloadSelf(); await sleep(50);
+  r.cancelled = lastAlert === null && hasUnsavedChanges();
+  window.showSaveFilePicker = picker; window.confirm = ask; saveFileHandle = null;
+  return Object.values(r).every(Boolean) && downloads.length === 0 || { ...r, downloads };
 });
 
 data.exportEdited = buildExportHtml();
