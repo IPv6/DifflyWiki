@@ -45,8 +45,8 @@ Save writes the wiki back into its own file when it can, and downloads a copy ot
   * The wiki HTML file is also well-formed XML (XHTML-style), and saving keeps it that way
   * Note content is wrapped in CDATA when saved, so file source stays readable (no escaped entities)
   * In some ways it resembles TiddlyWiki Classic, with improvements
-* Internals: all UI strings are collected in one table (`<script id="wiki_i18n">` in the head) for easy localization; a host page can set its own `window.STRINGS` before the wiki loads, and missing entries fall back to English
-* Internals: the page style (including icons) is in `<style id="wiki_theme">` in the head
+* Internals: all UI strings are collected in one table (`<script id="wiki_i18n">` in the head) for easy localization
+* Internals: the page style (including icons) is in `<style id="wiki_theme">` in the head for theming
 * Works with [TiddlyStow v1](https://btheado.github.io/tiddlystow/) and [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2)
   * Tested with v1: in-place save (open the wiki file there; Save writes straight back into that file)
   * v1 requires a browser with the File System Access API, e.g. Chrome, Edge
@@ -54,6 +54,8 @@ Save writes the wiki back into its own file when it can, and downloads a copy ot
 * Works in [Tiddloid](https://github.com/donmor/Tiddloid) (Android)
   * Tested with v2.5.4: in-place save, exit warning, share-to-wiki
   * Reports the Index note's title and content as the wiki name and description
+
+---
 
 ## Side benefits of XML
 
@@ -94,6 +96,8 @@ yq -p xml -oj '[.html.head.script.vault.note] | flatten | map({"id": .["+@id"], 
 The page style (`wiki_theme`) and the UI strings (`wiki_i18n`) are separate sections in the head, so they can be swapped from the command line, for example to apply a theme or a translation to an existing wiki.
 [scripts/sections.py](scripts/sections.py) (Python 3, no dependencies) extracts them and puts them back, refusing code that would break the page.
 Its header has usage examples, and also a command-line-only way (xmllint + sed) without those checks.
+
+A host page can set its own `window.STRINGS` before the wiki loads, and missing entries fall back to English.
 
 ## Moving notes from an old TiddlyWiki
 
