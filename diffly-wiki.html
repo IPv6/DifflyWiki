@@ -42,7 +42,7 @@ Link your main notes here
 </vault>
 </script>
 
-<title>DifflyWiki~v1.05</title>
+<title>DifflyWiki~v1.06</title>
 <meta name="application-name" content="DifflyWiki" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <style id="wiki_theme">/*<![CDATA[*/
@@ -194,6 +194,7 @@ Link your main notes here
 		saved: 'Saved successfully',
 		saveFailed: 'Could not save: {error}',
 		saveOtherFile: 'The chosen file is not the one this wiki was opened from:\n{path}\n\nSave into the chosen file anyway?',
+		saveClickAgain: 'Click Save once more to save into the chosen file.',
 	};
 	window.STRINGS = window.STRINGS || {};
 	for (const key in EN_STRINGS) if (!(key in STRINGS)) STRINGS[key] = EN_STRINGS[key];
@@ -440,7 +441,7 @@ Link your main notes here
 
 	// The TW5 compatibility shim (end of script) may take over saving: $tw.diffly.save*()
 	// return true when they handled it (Tiddloid, TiddlyStow, WebDAV PUT). Next comes
-	// saving into a picked file (Chrome, Edge); otherwise a normal download.
+	// saving into the wiki's own file (Chrome, Edge); otherwise a normal download.
 	function downloadText(text, filename, type) {
 		if (!window.$tw?.diffly?.saveDownload(text, filename)) download(new Blob([text], { type }), filename);
 	}
@@ -462,27 +463,30 @@ Link your main notes here
 		}
 	}
 
-	// === SAVING INTO A PICKED FILE (File System Access API: Chrome, Edge, Opera desktop) ===
-	// The first Save asks which file to save into: pick this wiki's own file. Later saves
-	// write straight into it. The choice is remembered per page address in IndexedDB, so
-	// after a browser restart the browser only asks once to allow editing the file again.
-	// The picker can't open in this wiki's own folder (only in the last one it used), so a
-	// new copy elsewhere is easy to make by mistake: before the first write in a session,
-	// the chosen file must still hold the notes this page was opened with, or the user confirms.
+	// === SAVING INTO THE WIKI'S OWN FILE (File System Access API: Chrome, Edge, Opera desktop) ===
+	// For a wiki opened straight from disk. The first Save shows an Open dialog: choose this
+	// wiki's own file. Later saves write straight into it. The choice is remembered per page
+	// address in IndexedDB, so after a browser restart the browser only asks once to allow
+	// editing the file again.
+	// An Open dialog, not a Save dialog: Chrome's Save dialog empties a chosen existing file
+	// at once, before the page can check it. The dialog can't open in this wiki's own folder
+	// (only in the last one it used), so before the first write in a session the chosen file
+	// must still hold the notes this page was opened with, or the user confirms.
 	let saveFileHandle = null;
 	let saveFileChecked = false;
 	const SAVE_FILE_KEY = location.href.split('#')[0];
+	const canSaveToFile = () => location.protocol === 'file:' && typeof window.showOpenFilePicker === 'function';
 	const fileHandles = mode => new Promise((resolve, reject) => {
 		const open = indexedDB.open('diffly-wiki', 1);
 		open.onupgradeneeded = () => open.result.createObjectStore('save-files');
 		open.onerror = () => reject(open.error);
 		open.onsuccess = () => resolve(open.result.transaction('save-files', mode).objectStore('save-files'));
 	});
-	if (window.showSaveFilePicker) {
+	if (canSaveToFile()) {
 		fileHandles('readonly').then(store => {
 			const get = store.get(SAVE_FILE_KEY);
 			get.onsuccess = () => { saveFileHandle = saveFileHandle || get.result || null; };
-		}).catch(() => {}); // no IndexedDB (private window...): the picker just asks again
+		}).catch(() => {}); // no IndexedDB (private window...): the dialog just asks again
 	}
 
 	// Where this page was opened from, for messages: the file path, or the address
@@ -491,21 +495,29 @@ Link your main notes here
 		catch (e) { return SAVE_FILE_KEY; }
 	}
 
+	// Write permission for the chosen file. The browser may refuse to ask when the Save click
+	// is too long ago (time spent in the dialog): then one more click on Save does it.
+	async function allowWriting(handle) {
+		try { return await handle.requestPermission({ mode: 'readwrite' }) === 'granted'; }
+		catch (e) {
+			alert(t('saveClickAgain'));
+			throw new DOMException('Needs a new click', 'AbortError');
+		}
+	}
+
 	function saveToFile(html, done) {
-		if (!window.showSaveFilePicker) return false;
+		if (!canSaveToFile()) return false;
 		(async () => {
 			let handle = saveFileHandle;
-			if (handle && await handle.requestPermission({ mode: 'readwrite' }) !== 'granted') handle = null;
+			if (handle && !(await allowWriting(handle))) handle = null;
 			if (!handle) {
-				handle = await window.showSaveFilePicker({ id: 'diffly-wiki', suggestedName: exportFilename(),
+				[handle] = await window.showOpenFilePicker({ id: 'diffly-wiki',
 					types: [{ description: 'HTML', accept: { 'text/html': ['.html', '.htm'] } }] });
 				saveFileChecked = false;
 			}
 			if (!saveFileChecked) {
-				const current = await handle.getFile();
 				const openedNotes = pristineRoot.querySelector('#' + VAULT_ID).textContent;
-				if (!(await current.text()).includes(openedNotes) && !confirm(t('saveOtherFile', { path: openedFrom() }))) {
-					if (!current.size) try { await handle.remove?.(); } catch (e) { /* leave the empty file */ }
+				if (!(await (await handle.getFile()).text()).includes(openedNotes) && !confirm(t('saveOtherFile', { path: openedFrom() }))) {
 					saveFileHandle = null;
 					fileHandles('readwrite').then(store => store.delete(SAVE_FILE_KEY)).catch(() => {});
 					throw new DOMException('Not confirmed', 'AbortError');
@@ -514,6 +526,7 @@ Link your main notes here
 				saveFileHandle = handle;
 				fileHandles('readwrite').then(store => store.put(handle, SAVE_FILE_KEY)).catch(() => {});
 			}
+			if (!(await allowWriting(handle))) throw new DOMException('Not allowed', 'AbortError');
 			const file = await handle.createWritable();
 			await file.write(html);
 			await file.close();

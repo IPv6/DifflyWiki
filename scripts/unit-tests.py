@@ -335,9 +335,9 @@ await check('delete: removes the note, opens the index note for reading', () => 
 });
 
 await check('save: plain download, then saved and the toast shows', () => {
-  const picker = window.showSaveFilePicker; window.showSaveFilePicker = undefined;  // as in Firefox, Safari
+  const picker = window.showOpenFilePicker; window.showOpenFilePicker = undefined;  // as in Firefox, Safari
   downloads = []; createNewNote('save me'); downloadSelf();
-  window.showSaveFilePicker = picker;
+  window.showOpenFilePicker = picker;
   return downloads.length === 1 && !hasUnsavedChanges() && !document.getElementById('save-toast').hidden || { downloads, dirty: hasUnsavedChanges() };
 });
 await check('save: Tiddloid twi bridge receives the page', () => {
@@ -360,42 +360,53 @@ await check('save: TiddlyStow v1 customSaver, success and failure', async () => 
   return ok && failed && downloads.length === 1 || { got, waiting, lastAlert };
 });
 
-await check('save: into a picked file (File System Access): same file, other file, cancel', async () => {
+await check("save: into the wiki's own file (File System Access): same file, other file, extra click, cancel", async () => {
   const opened = pristineRoot.querySelector('#' + VAULT_ID).textContent;
   const fakeFile = (content, log) => ({
-    removed: false, content,
-    requestPermission: async () => 'granted',
+    content, permission: async () => 'granted',
+    requestPermission: async function () { return this.permission(); },
     getFile: async function () { return { size: this.content.length, text: async () => this.content }; },
-    remove: async function () { this.removed = true; },
     createWritable: async function () { return { write: async text => { log.push(text); this.content = text; }, close: async () => {} }; },
   });
-  const picker = window.showSaveFilePicker, ask = window.confirm, r = {};
+  const picker = window.showOpenFilePicker, ask = window.confirm, r = {};
   let picks = 0, asked = 0, answer = true, next;
-  window.showSaveFilePicker = async () => { picks++; return next; };
+  window.showOpenFilePicker = async () => { picks++; return [next]; };
   window.confirm = () => { asked++; return answer; };
-  // the wiki's own file: written without a question, then reused without picking again
+  // the wiki's own file: written without a question, then reused without the dialog
   const same = [];
   next = fakeFile('<html>' + opened + '</html>', same);
   saveFileHandle = null; downloads = [];
   createNewNote('file 1'); downloadSelf(); await sleep(50);
   createNewNote('file 2'); downloadSelf(); await sleep(50);
   r.sameFile = same.length === 2 && picks === 1 && asked === 0 && same[1] === buildExportHtml() && !hasUnsavedChanges();
-  // a new empty file elsewhere, declined: nothing written, the empty file removed, choice forgotten
+  // another file, declined: left exactly as it was, choice forgotten
   const other = [];
-  next = fakeFile('', other); answer = false;
+  next = fakeFile('someone else', other); answer = false;
   saveFileHandle = null; picks = 0; asked = 0;
   createNewNote('file 3'); lastAlert = null; downloadSelf(); await sleep(50);
-  r.declined = other.length === 0 && asked === 1 && next.removed && saveFileHandle === null && hasUnsavedChanges() && lastAlert === null;
+  r.declined = other.length === 0 && next.content === 'someone else' && asked === 1 && saveFileHandle === null
+    && hasUnsavedChanges() && lastAlert === null;
   // the same other file, accepted: written
   answer = true;
   downloadSelf(); await sleep(50);
   r.accepted = other.length === 1 && asked === 2 && !hasUnsavedChanges();
-  // picker closed: nothing written, no message
-  window.showSaveFilePicker = async () => { throw new DOMException('closed', 'AbortError'); };
-  saveFileHandle = null; lastAlert = null;
+  // the browser wants a fresh click before it asks for write permission: say so, keep the choice
+  const late = [];
+  next = fakeFile('<html>' + opened + '</html>', late);
+  let fresh = false;
+  next.permission = async () => { if (!fresh) throw new DOMException('User activation is required', 'SecurityError'); return 'granted'; };
+  saveFileHandle = null; picks = 0; lastAlert = null;
   createNewNote('file 4'); downloadSelf(); await sleep(50);
+  const firstClick = late.length === 0 && lastAlert === t('saveClickAgain') && saveFileHandle === next && hasUnsavedChanges();
+  fresh = true; lastAlert = null;
+  downloadSelf(); await sleep(50);
+  r.extraClick = firstClick && late.length === 1 && picks === 1 && lastAlert === null && !hasUnsavedChanges();
+  // dialog closed: nothing written, no message
+  window.showOpenFilePicker = async () => { throw new DOMException('closed', 'AbortError'); };
+  saveFileHandle = null; lastAlert = null;
+  createNewNote('file 5'); downloadSelf(); await sleep(50);
   r.cancelled = lastAlert === null && hasUnsavedChanges();
-  window.showSaveFilePicker = picker; window.confirm = ask; saveFileHandle = null;
+  window.showOpenFilePicker = picker; window.confirm = ask; saveFileHandle = null;
   return Object.values(r).every(Boolean) && downloads.length === 0 || { ...r, downloads };
 });
 
