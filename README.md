@@ -103,10 +103,19 @@ sed -i '' -e '/^<script id="wiki_i18n">/,/^\/\/\]\]><\/script>$/{' -e '/^<script
 
 ## Moving notes from an old TiddlyWiki
 
-[tw2json.py](tw2json.py) (Python 3, no dependencies) extracts notes from a TiddlyWiki Classic or TiddlyWiki 5 HTML file into TiddlyWiki 5 JSON:
+[scripts/tw2json.py](scripts/tw2json.py) (Python 3, no dependencies) extracts notes from a TiddlyWiki Classic or TiddlyWiki 5 HTML file into TiddlyWiki 5 JSON:
 
 ```
-python3 tw2json.py old-wiki.html
+python3 scripts/tw2json.py old-wiki.html
+```
+
+## Tests
+
+[scripts/unit-tests.py](scripts/unit-tests.py) (Python 3.8+, no dependencies) runs basic tests of the main features: it opens a temporary copy of the wiki in headless Chrome and Firefox and checks notes, Markdown, WikiLinks, tags, sorting, settings, saving (download, Tiddloid, TiddlyStow v1 and v2 / WebDAV), JSON import/export and byte-identical export. It also checks the file with xmllint and xmlstarlet and tests `tw2json.py`. Missing browsers and tools are listed at the start and their tests are skipped. Made on macOS, should work on Linux; on Windows it is untested, and Firefox's helper processes may stay running after the tests.
+
+```
+python3 scripts/unit-tests.py             # tests diffly-wiki.html next to the scripts folder
+python3 scripts/unit-tests.py -v my.html  # another wiki file, one line per test
 ```
 
 ## Inspired by

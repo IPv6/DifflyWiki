@@ -1,0 +1,543 @@
+#!/usr/bin/env python3
+"""Basic tests of DifflyWiki's main features. Plain Python 3.8+, standard library only.
+
+Runs the wiki in headless Chrome and, if installed, headless Firefox: a test script is
+added to a temporary copy of the page, exercises the wiki from inside it and reports
+back. Also checks the file with xmllint and xmlstarlet (if installed) and tests
+scripts/tw2json.py. Missing browsers and tools are reported and their tests skipped.
+The wiki file itself is never changed.
+
+Usage: python3 scripts/unit-tests.py [-v] [path/to/diffly-wiki.html]
+"""
+import html
+import http.server
+import importlib.util
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+WIKI = HERE.parent / 'diffly-wiki.html'
+TW2JSON = HERE / 'tw2json.py'
+for arg in sys.argv[1:]:
+    if arg.endswith(('.html', '.htm')):
+        WIKI = Path(arg).resolve()
+        sys.argv.remove(arg)
+SRC = WIKI.read_text(encoding='utf-8')
+
+
+# === TOOLS ===
+
+def find(*candidates):
+    for c in candidates:
+        path = c if os.path.isabs(c) and os.access(c, os.X_OK) else shutil.which(c)
+        if path:
+            return path
+    return None
+
+WINDOWS = os.name == 'nt'
+CHROME = find('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+              '/Applications/Chromium.app/Contents/MacOS/Chromium',
+              r'C:\Program Files\Google\Chrome\Application\chrome.exe',
+              r'C:\Program Files (x86)\Google\Chrome\Application\chrome.exe',
+              'google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'chrome')
+FIREFOX = find('/Applications/Firefox.app/Contents/MacOS/firefox',
+               r'C:\Program Files\Mozilla Firefox\firefox.exe',
+               r'C:\Program Files (x86)\Mozilla Firefox\firefox.exe', 'firefox')
+XMLLINT = find('xmllint')
+XMLSTARLET = find('xmlstarlet', 'xml')  # some Linux packages call it "xml"
+
+
+# === RUNNING THE PAGE IN A BROWSER ===
+# The probe goes in <head>, runs after the wiki has started, and reports a JSON payload:
+# Chrome through a <textarea> in --dump-dom output, Firefox through dump() to stdout.
+
+PRELUDE = r'''
+const R = {}, data = {};
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b) || `got ${JSON.stringify(a)}, expected ${JSON.stringify(b)}`;
+async function check(name, fn) {
+  try { const v = await fn(); R[name] = v === true ? [true, ''] : [false, typeof v === 'string' ? v : JSON.stringify(v)]; }
+  catch (e) { R[name] = [false, 'ERR ' + (e && e.stack || e)]; }
+}
+let lastAlert = null; window.alert = m => { lastAlert = String(m); }; window.confirm = () => true;
+let downloads = []; download = (blob, name) => { downloads.push(name); };  // no real downloads
+const note = id => db.find(n => n.id === id);
+const titles = () => [...document.querySelectorAll('#note-list li')].map(li => li.textContent);
+'''
+
+def probe(suite_js):
+    return ("<script id=\"diffly-test-probe\">document.addEventListener('DOMContentLoaded', () => setTimeout(async () => {"
+            + PRELUDE + suite_js +
+            "\nconst out = JSON.stringify({ results: R, data });"
+            "const ta = document.createElement('textarea'); ta.id = 'diffly-test-result'; ta.textContent = out;"
+            "document.body.appendChild(ta);"
+            "if (typeof dump === 'function') dump('DIFFLY-TEST-RESULT ' + out + '\\n');"
+            "}, 100));</script>")
+
+def make_page(src, suite_js, head_start=''):
+    """The wiki with an optional script at the very start of <head> and the probe before </head>."""
+    if head_start:
+        src = src.replace('<head>', '<head>' + head_start, 1)
+    k = src.index('</head>')
+    return src[:k] + probe(suite_js) + src[k:]
+
+def strip_probe(text):
+    return re.sub(r'<script id="diffly-test-probe">.*?</script>', '', text, flags=re.S)
+
+def run_chrome(url, tmp):
+    out = subprocess.run([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+                          f'--user-data-dir={tmp}/chrome-profile', '--virtual-time-budget=8000', '--dump-dom', url],
+                         capture_output=True, text=True, timeout=120).stdout
+    m = re.search(r'<textarea id="diffly-test-result">(.*?)</textarea>', out, re.S)
+    if not m:
+        raise AssertionError('no result from Chrome; page output starts with:\n' + out[:500])
+    return json.loads(html.unescape(m.group(1)))
+
+def run_firefox(url, tmp):
+    profile = Path(tmp) / 'firefox-profile'
+    profile.mkdir(exist_ok=True)
+    (profile / 'user.js').write_text('\n'.join(f'user_pref("{k}", {v});' for k, v in {
+        'browser.dom.window.dump.enabled': 'true',  # dump() writes to stdout
+        'browser.shell.checkDefaultBrowser': 'false',
+        'datareporting.policy.dataSubmissionEnabled': 'false',
+        'toolkit.telemetry.reportingpolicy.firstRun': 'false',
+        'browser.aboutwelcome.enabled': 'false',
+    }.items()) + '\n')
+    proc = subprocess.Popen([FIREFOX, '--headless', '--no-remote', '--profile', str(profile), url],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                            start_new_session=not WINDOWS)  # own process group, stopped as a whole below
+    found = []
+    def read():
+        for line in proc.stdout:
+            if line.startswith('DIFFLY-TEST-RESULT '):
+                found.append(line[len('DIFFLY-TEST-RESULT '):])
+                return
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    reader.join(120)
+    try:
+        if WINDOWS:
+            proc.terminate()  # only the main process: Firefox's helper processes may stay running
+        else:
+            os.killpg(proc.pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        pass
+    proc.wait(30)
+    proc.stdout.close()
+    if not found:
+        raise AssertionError('no result from Firefox within 120 s')
+    return json.loads(found[0])
+
+class Server:
+    """Serves a folder like a WebDAV / TiddlyStow v2 host: OPTIONS answers "dav", PUT writes the file."""
+    def __init__(self, folder):
+        self.puts = []
+        server = self
+        class Handler(http.server.SimpleHTTPRequestHandler):
+            def __init__(s, *a, **k):
+                super().__init__(*a, directory=str(folder), **k)
+            def log_message(s, *a):
+                pass
+            def do_OPTIONS(s):
+                s.send_response(200)
+                s.send_header('dav', '0')
+                s.send_header('Content-Length', '0')
+                s.end_headers()
+            def do_PUT(s):
+                body = s.rfile.read(int(s.headers['Content-Length'])).decode('utf-8')
+                server.puts.append(body)
+                (folder / s.path.lstrip('/')).write_text(body, encoding='utf-8')
+                s.send_response(200)
+                s.send_header('Content-Length', '0')
+                s.end_headers()
+        self.httpd = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+    def close(self):
+        self.httpd.shutdown()
+
+
+# === IN-PAGE TESTS ===
+
+MAIN_SUITE = r'''
+data.exportUnchanged = buildExportHtml();   // before anything changes
+
+await check('startup: index note is open', () => eq(currentId, INDEX_ID));
+await check('startup: nothing unsaved', () => !hasUnsavedChanges() || 'unsaved right after load');
+await check('startup: index card hides delete and close', () =>
+  document.getElementById('delete-btn').hidden && document.getElementById('close-btn').hidden || 'visible');
+await check('strings: every marked element has its text', () => {
+  const bad = [...document.querySelectorAll('[data-l10n],[data-l10n-html]')].filter(e => !e.textContent.trim() || e.textContent === '·');
+  return bad.length ? bad.map(e => e.dataset.l10n || e.dataset.l10nHtml) : true;
+});
+await check('strings: tooltips and placeholders are set', () => {
+  const bad = [...document.querySelectorAll('[data-l10n-title]')].filter(e => !e.title)
+    .concat([...document.querySelectorAll('[data-l10n-placeholder]')].filter(e => !e.placeholder));
+  return bad.length ? bad.map(e => e.id || e.name) : true;
+});
+await check('strings: English fills every key', () => eq(Object.keys(EN_STRINGS).filter(k => !(k in STRINGS)), []));
+await check('tiddloid: version.title is the page title', () => eq(version.title, document.title));
+
+resetTags();  // the wiki may have been saved with a tag filter on; the tests need the full list
+
+await check('notes: a new note opens in edit mode with a zzz_ id', () => {
+  createNewNote();
+  const n = db[0];
+  return isEditing && currentId === n.id && /^zzz_\d{10}_[0-9a-z]{5}$/.test(n.id) && n.content.includes('#draft') || n;
+});
+const aId = currentId;
+await check('notes: editing title and text updates the note', () => {
+  titleEl.value = 'Alpha';
+  editorEl.value = '# Head\n**bold** *it* `#code` [[Beta]] #alpha';
+  saveCurrentNote();
+  const n = note(aId);
+  return n.title === 'Alpha' && n.content.startsWith('# Head') || n;
+});
+await check('notes: Enter in the title ends editing', () => {
+  titleEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  return !isEditing || 'still editing';
+});
+await check('notes: unsaved changes turn Save red', () => hasUnsavedChanges() && exportBtn.classList.contains('dirty') || 'not flagged');
+await check('markdown: heading, bold, italic, code, tag', () => {
+  const h = viewerEl.innerHTML;
+  const missing = ['<h1>Head</h1>', '<strong>bold</strong>', '<i>it</i>', '<code>#code</code>', '>#alpha</span>'].filter(w => !h.includes(w));
+  return missing.length ? missing : true;
+});
+
+await check('wikilinks: [[Title]] creates a missing note and opens it', () => {
+  viewerEl.querySelector('.wiki-link').click();
+  const n = db.find(x => x.title === 'Beta');
+  return n && currentId === n.id || 'Beta not opened';
+});
+await check('wikilinks: [[id=...]] shows the title, opens or creates by id', () => {
+  db.push({ id: 'doc-02', updated: '2026-01-02T00:00:00Z', title: 'Setup', content: "[[id=doc-02]] [[id=doc-99]] [[It's here]]" });
+  loadNote('doc-02');
+  const labels = [...viewerEl.querySelectorAll('.wiki-link')].map(l => l.textContent);
+  viewerEl.querySelectorAll('.wiki-link')[1].click();
+  const created = currentId === 'doc-99' && note('doc-99')?.title === 'doc-99';
+  loadNote('doc-02');
+  viewerEl.querySelectorAll('.wiki-link')[2].click();
+  const apostrophe = note(currentId)?.title === "It's here";
+  return eq(labels, ['Setup', 'doc-99', "It's here"]) === true && created && apostrophe || { labels, created, apostrophe };
+});
+
+await check('tags: code and links are not tags', () => eq(tagsOf('`#a` [[C# b]] [x](https://e.com/#c) #d'), ['#d']));
+await check('tags: tag list is sorted and filters the note list', () => {
+  renderList();
+  const cloud = [...tagCloudEl.querySelectorAll('.tag-btn')].map(e => e.textContent);
+  toggleTagFilter('#alpha');
+  const shown = titles();
+  const sorted = cloud.join() === [...cloud].sort(tagOrder).join();
+  return sorted && cloud.includes('#alpha') && eq(shown, ['Alpha']) === true && settings.filterTags === '#alpha' || { cloud, shown, filter: settings.filterTags };
+});
+await check('tags: a toggled tag stays until untoggled, even when unused', () => {
+  note(aId).content = note(aId).content.replace(' #alpha', '');
+  renderList();
+  const still = [...tagCloudEl.querySelectorAll('.tag-btn.active')].map(e => e.textContent);
+  toggleTagFilter('#alpha');
+  const gone = ![...tagCloudEl.querySelectorAll('.tag-btn')].some(e => e.textContent === '#alpha');
+  return eq(still, ['#alpha']) === true && gone && settings.filterTags === '' || { still, gone };
+});
+
+await check('sort: five orders, ties by id', () => {
+  const keepDb = db, keepSort = settings.sort, out = {};
+  db = [{ id: 'b2', title: 'b', updated: '2026-01-03T00:00:00Z', content: '' },
+        { id: 'a1', title: 'C', updated: '2026-01-01T00:00:00Z', content: '' },
+        { id: 'c3', title: 'a', updated: '2026-01-02T00:00:00Z', content: '' }];
+  for (const v of ['title-AZ', 'title-ZA', 'date-RO', 'date-OR', 'id-AZ']) { settings.sort = v; out[v] = listOrder().map(n => n.id).join(); }
+  db = keepDb; settings.sort = keepSort;
+  return eq(out, { 'title-AZ': 'c3,b2,a1', 'title-ZA': 'a1,b2,c3', 'date-RO': 'b2,c3,a1', 'date-OR': 'a1,c3,b2', 'id-AZ': 'a1,b2,c3' });
+});
+await check('settings: the form writes vault attributes', () => {
+  const f = settingsForm().elements;
+  f.sort.value = 'id-AZ'; f.visitsCap.value = '7'; readSettingsForm();
+  const attrs = buildExportHtml().match(/<vault [^>]*>/)[0];
+  f.sort.value = 'date-RO'; f.visitsCap.value = '20'; readSettingsForm();
+  return attrs.includes('sort="id-AZ"') && attrs.includes('visitsCap="7"') || attrs;
+});
+const vaultOf = xml => { const el = document.createElement('script'); el.textContent = xml; return loadVault(el); };
+await check('settings: invalid values fall back to defaults', () => {
+  const s = vaultOf('<vault version="1" sort="bogus" visitsCap="999" showTags="maybe"></vault>').settings;
+  return eq([s.sort, s.visitsCap, s.showTags], [SETTINGS.sort[0], SETTINGS.visitsCap[0], SETTINGS.showTags[0]]);
+});
+await check('vault: missing id, date, title, content and repeated ids are filled in', () => {
+  const n = vaultOf('<vault version="1"><note><title>T</title></note><note id="x" updated="2026-01-01T00:00:00Z"><content>c</content></note>'
+    + '<note id="x"><title>Dup</title></note></vault>').notes;
+  return n.length === 3 && /^zzz_/.test(n[0].id) && n[0].updated && n[0].content === '' && n[1].title === t('untitled') && n[2].id !== 'x' || n;
+});
+await check('vault: note text survives ]]>, <\/script>, </vault> and <\!--', () => {
+  const text = 'a ]]> b <\/script> c\n</vault>\n<\!-- d -->';
+  const xml = serializeVault([{ id: 'q', updated: '', title: 'Q & <R>', content: text }], settings);
+  const back = vaultOf(xml).notes[0];
+  const lines = xml.split('\n').filter(l => l === '</vault>').length;
+  return back.content === text && back.title === 'Q & <R>' && !/<\/script/i.test(xml) && lines === 1 || { xml, back };
+});
+await check('file and JSON export: sorted by exact title (code points), then id', () => {
+  const keepDb = db;
+  db = [{ id: 'b', title: 'Same', updated: '2026-05-01T00:00:00Z', content: 'b' },
+        { id: 'c', title: 'same', updated: '2026-01-01T00:00:00Z', content: 'c' },
+        { id: 'a', title: 'Same', updated: '2026-03-01T00:00:00Z', content: 'a' },
+        { id: 'd', title: 'apple', updated: '2026-04-01T00:00:00Z', content: 'd' }];
+  const fileIds = [...serializeVault(db, settings).matchAll(/<note id="([^"]*)"/g)].map(m => m[1]);
+  let json = null; const keepText = downloadText; downloadText = text => { json = text; };
+  exportJson();
+  downloadText = keepText; db = keepDb;
+  const jsonIds = JSON.parse(json).map(x => x.id);
+  return eq(fileIds, ['a', 'b', 'd', 'c']) === true && eq(jsonIds, fileIds) === true || { fileIds, jsonIds };  // Same < apple < same
+});
+await check('json import: replaces by id, adds new ids, skips $:/ tiddlers', () => {
+  importJson(JSON.stringify([{ title: 'Imported', text: ' x ', id: aId, modified: '20260101120000000' },
+                             { title: 'No id', text: 'y' }, { title: '$:/sys', text: 'z' }]));
+  const a = note(aId), added = db.find(n => n.title === 'No id');
+  return a.title === 'Imported' && a.content === 'x' && a.updated === '2026-01-01T12:00:00Z' && added && /^zzz_/.test(added.id)
+    && /1\D+1\D+1/.test(lastAlert) || { a, lastAlert };
+});
+
+await check('tiddloid: $tw answers title, dirty state, shared text and files', () => {
+  const w = $tw.wiki, count = db.length;
+  w.makeWidget().children[0].children[0].dispatchEvent({ type: 'tm-new-tiddler', param: { text: 'shared' } });
+  const shared = db.length === count + 1 && db[0].content === 'shared';
+  const tid = w.deserializeTiddlers('application/x-tiddler', 'title: T1\ntags: x\n\nbody', {});
+  const png = w.deserializeTiddlers('image/png', 'xx', { title: 'p' });
+  const txt = w.deserializeTiddlers('text/plain', 'hello', { title: 'note.txt' });
+  return w.getTiddlerText('$:/SiteTitle') === note(INDEX_ID).title && $tw.saverHandler.isDirty() === hasUnsavedChanges()
+    && shared && tid[0].title === 'T1' && tid[0].text === 'body' && png.length === 0 && txt[0].title === 'note'
+    && $tw.utils.parseFields('a: 1').a === '1' || { shared, tid, png, txt };
+});
+await check('tiddloid: Story.navigateTiddler opens by title', () => {
+  new $tw.Story().navigateTiddler('Beta');
+  return note(currentId)?.title === 'Beta' || currentId;
+});
+
+await check('visits: current note left out, stats when nothing else', () => {
+  visits = []; loadNote(INDEX_ID);
+  const stats = document.querySelectorAll('#visits .stats').length > 0;
+  loadNote(aId);
+  const shown = [...document.querySelectorAll('#visits .visit')].map(e => e.textContent);
+  return stats && eq(shown, [note(INDEX_ID).title]) === true || { stats, shown };
+});
+await check('close: returns to the previous note', () => { closeNote(); return eq(currentId, INDEX_ID); });
+await check('delete: removes the note, opens the index note for reading', () => {
+  loadNote(aId); toggleEdit(); deleteCurrentNote();
+  return !note(aId) && currentId === INDEX_ID && !isEditing || { currentId, isEditing };
+});
+
+await check('save: plain download, then saved and the toast shows', () => {
+  downloads = []; createNewNote('save me'); downloadSelf();
+  return downloads.length === 1 && !hasUnsavedChanges() && !document.getElementById('save-toast').hidden || { downloads, dirty: hasUnsavedChanges() };
+});
+await check('save: Tiddloid twi bridge receives the page', () => {
+  let got = null; window.twi = { saveWiki: h => { got = h; } };
+  createNewNote('twi'); downloadSelf(); delete window.twi;
+  return got === buildExportHtml() && !hasUnsavedChanges() && downloads.length === 1 || 'twi not used';
+});
+await check('save: TiddlyStow v1 customSaver, success and failure', async () => {
+  let got = null;
+  $tw.customSaver = { save(text, method, cb) { got = method; setTimeout(() => cb(null), 20); return true; } };
+  createNewNote('stow'); downloadSelf();
+  const waiting = hasUnsavedChanges();
+  await sleep(100);
+  const ok = got === 'save' && waiting && !hasUnsavedChanges();
+  $tw.customSaver = { save(text, method, cb) { setTimeout(() => cb(new Error('disk full')), 20); return true; } };
+  createNewNote('stow 2'); lastAlert = null; downloadSelf();
+  await sleep(100);
+  const failed = /disk full/.test(lastAlert) && hasUnsavedChanges();
+  delete $tw.customSaver;
+  return ok && failed && downloads.length === 1 || { got, waiting, lastAlert };
+});
+
+data.exportEdited = buildExportHtml();
+'''
+
+HASH_SUITE = r'''data.currentId = currentId;'''
+
+HOST_SUITE = r'''
+data.lang = document.documentElement.lang;
+data.save = document.getElementById('export-btn').textContent;
+data.editTitle = document.getElementById('edit-btn').title;
+data.exported = buildExportHtml();
+'''
+
+PUT_SUITE = r'''
+await sleep(500);  // the OPTIONS request that turns PUT saving on
+createNewNote('via put');
+data.expected = buildExportHtml();
+downloadSelf();
+await sleep(800);
+data.downloads = downloads.length;
+data.dirty = hasUnsavedChanges();
+'''
+
+VIEW_SUITE = r'''
+data.titles = db.map(n => n.title);
+data.exported = buildExportHtml();
+'''
+
+def after_vault(text):
+    """Everything after the vault: the page itself."""
+    return text[text.index('</vault>'):]
+
+def first_other_id(src):
+    return next((i for i in re.findall(r'<note id="([^"]*)"', src) if i != '.index'), None)
+
+
+class BrowserTests:
+    """Run by ChromeTests and FirefoxTests below."""
+    browse = None  # run_chrome or run_firefox
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix='diffly-test-'))
+        cls.page = make_page(SRC, MAIN_SUITE)
+        cls.result = cls.open(cls.page)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    @classmethod
+    def open(cls, page, name='wiki.html', suffix='', url=None):
+        path = cls.tmp / name
+        path.write_text(page, encoding='utf-8')
+        return cls.browse(url or path.as_uri() + suffix, str(cls.tmp))
+
+    def test_in_page_checks(self):
+        for name, (ok, detail) in self.result['results'].items():
+            with self.subTest(name):
+                self.assertTrue(ok, detail)
+
+    def test_unchanged_export_is_byte_identical(self):
+        self.assertEqual(self.result['data']['exportUnchanged'], self.page)
+
+    def test_export_after_edits_is_well_formed_xml(self):
+        ET.fromstring(strip_probe(self.result['data']['exportEdited']))
+
+    def test_url_hash_opens_that_note(self):
+        note_id = first_other_id(SRC)
+        if not note_id:
+            self.skipTest('the wiki has no note besides the index note')
+        r = self.open(make_page(SRC, HASH_SUITE), 'hash.html', '#id=' + note_id)
+        self.assertEqual(r['data']['currentId'], note_id)
+        r = self.open(make_page(SRC, HASH_SUITE), 'hash.html', '#id=no-such-note')
+        self.assertEqual(r['data']['currentId'], '.index')
+
+    def test_host_strings_fill_and_stay_out_of_the_file(self):
+        host = "<script>window.STRINGS = { lang: 'de', export: 'Speichern' };</script>"
+        page = make_page(SRC, HOST_SUITE, head_start=host)
+        d = self.open(page, 'host.html')['data']
+        self.assertEqual((d['lang'], d['save']), ('de', 'Speichern'))
+        self.assertTrue(d['editTitle'], 'English fallback missing')
+        block = lambda s: re.search(r'<script id="wiki_i18n">.*?</script>', s, re.S).group(0)
+        self.assertEqual(block(d['exported']), block(SRC))
+
+    def test_put_saving_like_tiddlystow_v2(self):
+        server = Server(self.tmp)
+        try:
+            (self.tmp / 'put.html').write_text(make_page(SRC, PUT_SUITE), encoding='utf-8')
+            d = self.browse(f'http://127.0.0.1:{server.port}/put.html', str(self.tmp))['data']
+        finally:
+            server.close()
+        self.assertEqual(len(server.puts), 1, 'expected one PUT')
+        self.assertEqual(server.puts[0], d['expected'])
+        self.assertEqual((d['downloads'], d['dirty']), (0, False))
+
+
+@unittest.skipUnless(CHROME, 'Chrome/Chromium not found')
+class ChromeTests(BrowserTests, unittest.TestCase):
+    browse = staticmethod(run_chrome)
+
+
+@unittest.skipUnless(FIREFOX, 'Firefox not found')
+class FirefoxTests(BrowserTests, unittest.TestCase):
+    browse = staticmethod(run_firefox)
+
+
+class FileTests(unittest.TestCase):
+    """The file as XML, with Python's own parser and the command-line tools."""
+
+    def test_file_is_well_formed_xml(self):
+        root = ET.fromstring(SRC)
+        vault = root.find('./head/script[@id="diffly-vault"]/vault')
+        self.assertIsNotNone(vault)
+        self.assertTrue(vault.findall('note'))
+        for section in ('style', 'script'):
+            self.assertIsNotNone(root.find(f'./head/{section}[@id="wiki_{"theme" if section == "style" else "i18n"}"]'))
+
+    @unittest.skipUnless(XMLLINT, 'xmllint not found')
+    def test_xmllint_reads_notes_and_sections(self):
+        subprocess.run([XMLLINT, '--noout', str(WIKI)], check=True)
+        count = subprocess.run([XMLLINT, '--xpath', 'count(//note)', str(WIKI)], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(int(count), len(ET.fromstring(SRC).findall('.//note')))
+        css = subprocess.run([XMLLINT, '--xpath', 'string(//style[@id="wiki_theme"])', str(WIKI)], capture_output=True, text=True, check=True).stdout
+        self.assertIn('.icon-btn', css)
+
+    @unittest.skipUnless(XMLSTARLET, 'xmlstarlet not found')
+    def test_xmlstarlet_edits_keep_the_page_working(self):
+        with tempfile.TemporaryDirectory(prefix='diffly-test-') as tmp:
+            copy = Path(tmp) / 'wiki.html'
+            copy.write_text(SRC, encoding='utf-8')
+            ed = lambda *args: subprocess.run([XMLSTARLET, 'ed', '-L', '-O', '-P', *args, str(copy)], check=True)
+            ed('-u', '//note[@id=".index"]/title', '-v', 'Home')
+            ed('-s', '//vault', '-t', 'elem', '-n', 'note',
+               '-s', '//vault/note[last()]', '-t', 'elem', '-n', 'title', '-v', 'From CLI',
+               '-s', '//vault/note[last()]', '-t', 'elem', '-n', 'content', '-v', 'Some text #cli')
+            edited = copy.read_text(encoding='utf-8')
+            ET.fromstring(edited)
+            if not CHROME:
+                self.skipTest('Chrome not found: edit checked as XML only')
+            page = make_page(edited, VIEW_SUITE)
+            copy.write_text(page, encoding='utf-8')
+            d = run_chrome(copy.as_uri(), tmp)['data']
+            self.assertIn('Home', d['titles'])
+            self.assertIn('From CLI', d['titles'])
+            # the browser's next save puts the page back exactly as it was
+            self.assertEqual(after_vault(strip_probe(d['exported'])), after_vault(SRC))
+
+
+class Tw2JsonTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location('tw2json', TW2JSON)
+        cls.tw = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.tw)
+
+    def test_classic_and_old_tw5_store(self):
+        page = ('<div id="storeArea">\n'
+                '<div title="Old &quot;note&quot;" created="200901021530" modified="201002031645" tags="[[my tag]]">\n'
+                '<pre>\n  Line &lt;b&gt;html&lt;/b&gt; &amp; "q"  \n\n</pre>\n</div>\n'
+                '<div title="Plugin" tags="systemConfig" created="200901021530"><pre>x</pre></div>\n'
+                '<div title="$:/config/x"><pre>y</pre></div>\n'
+                '<div title="Empty" created="20200101120000000">\n</div>\n</div>')
+        out = self.tw.convert(page)
+        self.assertEqual([t['title'] for t in out], ['Old "note"', 'Empty'])
+        self.assertEqual(out[0]['text'], 'Line <b>html</b> & "q"')
+        self.assertEqual((out[0]['created'], out[0]['modified']), ('20090102153000000', '20100203164500000'))
+        self.assertEqual(out[1]['text'], '')
+
+    def test_tw5_json_store(self):
+        page = ('<script class="tiddlywiki-tiddler-store" type="application/json">'
+                '[{"title":"New","text":" a \\u003C b ","created":"20240101120000000"},{"title":"$:/sys","text":"x"}]</script>')
+        self.assertEqual(self.tw.convert(page), [{'title': 'New', 'text': 'a < b', 'created': '20240101120000000'}])
+
+
+if __name__ == '__main__':
+    log = lambda text='': print(text, file=sys.stderr)  # same stream as unittest's report
+    log(f'Wiki: {WIKI}')
+    for name, path, skipped in (('Chrome', CHROME, 'Chrome tests'), ('Firefox', FIREFOX, 'Firefox tests'),
+                                ('xmllint', XMLLINT, 'xmllint test'), ('xmlstarlet', XMLSTARLET, 'xmlstarlet test')):
+        log(f'{name:10} {path}' if path else f'{name:10} not found: {skipped} skipped')
+    if WINDOWS:
+        log('Windows: not tested there. After each Firefox test only its main process is stopped;'
+            ' helper firefox.exe processes may stay running (end them in Task Manager).')
+    log()
+    unittest.main()

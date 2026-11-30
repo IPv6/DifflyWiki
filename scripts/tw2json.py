@@ -9,7 +9,7 @@ System tiddlers ($:/...) and Classic plugins (tagged systemConfig) are skipped.
 To import TiddlyWiki 5 JSON: open DifflyWiki, click the gear and use Import JSON with the created `old-wiki.json`.
 The note text will be imported as is, TiddlyWiki markup (`!!` headings, `''bold''`) is not converted to markdown.
 
-Usage: python3 tw2json.py old-wiki.html [out.json]
+Usage: python3 scripts/tw2json.py old-wiki.html [out.json]
        (default output: old-wiki.json next to the input)
 """
 import html
