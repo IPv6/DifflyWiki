@@ -6,7 +6,7 @@ A tiny, git-diff-friendly single-file wiki - an empty wiki is about 50 KB.
 
 * Git-diff-friendly file format
   * Notes are stored at the beginning of the file; saving without changes gives a byte-identical file
-  * Saving preserves note formatting and keeps notes sorted alphabetically (A-Z by title)
+  * Saving preserves note formatting and keeps notes sorted alphabetically (A-Z by title, then by id)
 * Single, self-contained HTML file in vanilla JS with no external imports
 * Bare-bones functionality: notes (title, content, update date), recent notes, visit history, search (title and content), tag filter
 * Bare-bones tag support: tags are auto-discovered from note content

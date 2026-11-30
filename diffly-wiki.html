@@ -374,14 +374,11 @@ Link your main notes here
 	}
 
 	// === EXPORT/IMPORT ===
-	// Stable file order: title A→Z (case-insensitive), then newest "updated" first,
-	// then id. Plain code-point comparison, not localeCompare, so every browser
-	// and system locale writes the same order.
+	// Stable file order, used for the file and for JSON export: title A→Z, then id. 
+	// Plain code-point comparison, so every browser and system locale writes the same order.
 	const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 	function fileOrder(a, b) {
-		return cmp(a.title.toLowerCase(), b.title.toLowerCase())
-			|| cmp(a.title, b.title)
-			|| (Date.parse(b.updated) || 0) - (Date.parse(a.updated) || 0)
+		return cmp(a.title, b.title)
 			|| cmp(a.id, b.id);
 	}
 
@@ -549,11 +546,15 @@ Link your main notes here
 	let savedSignature = changeSignature(); // taken before .index may be auto-created
 
 	// "updated" is stored as ISO 8601 UTC, e.g. 2026-11-25T21:40:00Z
-	// Unique note id, e.g. note_1764160000000_k3j9x
+	// Unique note id: prefix, seconds since 1970, 5 random characters, e.g. zzz_1795871576_k3j9x
 	function newId(notes = db) {
+		const chars = '0123456789abcdefghijklmnopqrstuvwxyz';
 		let id;
-		do id = 'note_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
-		while (notes.some(n => n.id === id));
+		do {
+			let rnd = '';
+			for (let i = 0; i < 5; i++) rnd += chars[Math.floor(Math.random() * chars.length)];
+			id = `zzz_${Math.floor(Date.now() / 1000)}_${rnd}`;
+		} while (notes.some(n => n.id === id));
 		return id;
 	}
 	function nowIso() { return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'); } // also used while loading
