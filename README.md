@@ -29,9 +29,10 @@ A tiny, git-diff-friendly single-file wiki - an empty wiki is about 50 KB.
 * Visit history for fast navigation (instead of a TiddlyWiki-style story river)
 * New notes: customizable title format
 * Markdown: basic support for formatting, links, fenced code blocks and inline HTML
+* WikiLinks: `[[Title]]` links by title by default; `[[id=...]]` links by note id, which can be handy for hand-written documentation. Clicking a link to a missing note creates it
 * Tags: filter the note list by tags (always sorted A-Z); the selected filter is saved in the file
 * Tags: tag-like words inside code and links are not counted as tags
-* Index note: the note with the fixed id `.index`; it opens at start and is recreated if missing
+* Index note: the note with the fixed id `.index`; it opens at start (unless the page address ends with `#id=...` of an existing note, which then opens instead) and is recreated if missing
 * Internals: unlike TiddlyWiki 5 and FeatherWiki (which store content as a JSON string), DifflyWiki uses an XML vault inside XHTML file
   * The wiki HTML file is also well-formed XML (XHTML-style), and saving keeps it that way
   * Note content is wrapped in CDATA when saved, so file source stays readable (no escaped entities)

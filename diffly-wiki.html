@@ -617,9 +617,12 @@ Link your main notes here
 
 	const CODE_BLOCK_RE = /^```[^\n]*\n([\s\S]*?)^```[ \t]*$/gm; // ```lang ... ``` on their own lines
 	const INLINE_CODE_RE = /`([^`\n]+)`/g;
+	const EXT_LINK_RE = /\[([^\]]+)\]\((https?:\/\/[^\s]+)\)/g; // [label](https://...)
+	const WIKI_LINK_RE = /\[\[(.*?)\]\]/g;                       // [[Title]] or [[id=xyz]]
 	const escHtml = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-	// Tags of a note, ignoring anything written inside code
-	const tagsOf = text => text.replace(CODE_BLOCK_RE, '').replace(INLINE_CODE_RE, '').match(TAG_RE) || [];
+	// Tags of a note, ignoring anything written inside code or links (as the note view does)
+	const tagsOf = text => [CODE_BLOCK_RE, INLINE_CODE_RE, EXT_LINK_RE, WIKI_LINK_RE]
+		.reduce((rest, re) => rest.replace(re, ' '), text).match(TAG_RE) || [];
 
 	function parseMarkdown(text) {
 		if (!text) return "";
@@ -637,9 +640,14 @@ Link your main notes here
 			.replace(/\*([^*\s](?:[^*\n]*[^*\s])?)\*/g, '<i>$1</i>') // *x* but not "a * b * c"
 			.replace(/^---$/gm, '<hr>')
 			// Finished links are set aside too, so a #anchor in the address isn't taken for a tag
-			.replace(/\[([^\]]+)\]\((https?:\/\/[^\s]+)\)/g, (m, label, url) => keep(`<a href="${url.replace(/"/g, '%22')}" target="_blank" class="ext-link">${label}</a>`))
+			.replace(EXT_LINK_RE, (m, label, url) => keep(`<a href="${url.replace(/"/g, '%22')}" target="_blank" class="ext-link">${label}</a>`))
+			// WikiLinks: [[Title]], or [[id=xyz]] (shown with that note's title); see followWikiLink()
+			.replace(WIKI_LINK_RE, (m, target) => {
+				const id = wikiLinkId(target);
+				const label = id ? db.find(n => n.id === id)?.title || id : target;
+				return keep(`<span class="wiki-link" data-link="${escHtml(target).replace(/"/g, '&quot;')}">${label}</span>`);
+			})
 			.replace(TAG_RE, '<span class="wiki-tag">$&</span>')
-			.replace(/\[\[(.*?)\]\]/g, (m, target) => `<span class="wiki-link" onclick="navigateTo('${target}')">${target}</span>`)
 			.replace(/\n/g, '<br>')
 			.replace(/\uE000(\d+)\uE001/g, (m, i) => stash[i]);
 	}
@@ -902,6 +910,19 @@ Link your main notes here
 		loadNote(prev);
 	}
 
+	// [[id=xyz]] -> "xyz"; null for a link by title
+	const wikiLinkId = target => /^id=(.+)$/.exec(target)?.[1].trim() || null;
+
+	// A clicked WikiLink: by id or by title; a missing note is created, with that id or title
+	function followWikiLink(target) {
+		const id = wikiLinkId(target);
+		if (!id) return navigateTo(target);
+		if (!db.some(n => n.id === id)) {
+			db.unshift({ id, updated: nowIso(), title: id, content: t('linkNoteContent', { title: id, date: formatUpdated(nowIso()) }) });
+		}
+		loadNote(id);
+	}
+
 	function navigateTo(title) {
 		let target = db.find(n => n.title.toLowerCase() === title.toLowerCase());
 		if (!target) {
@@ -1029,7 +1050,17 @@ Link your main notes here
 		applyStrings();
 		fillSettingsForm();
 		applySettings();
-		loadNote(currentId);
+		viewerEl.addEventListener('click', e => {
+			const link = e.target.closest('.wiki-link');
+			if (link) followWikiLink(link.dataset.link);
+		});
+		// page.html#id=xyz opens that note instead of the index note, if it exists
+		let start = currentId;
+		try {
+			const id = decodeURIComponent(/^#id=(.+)$/.exec(location.hash)?.[1] || '');
+			if (db.some(n => n.id === id)) start = id;
+		} catch (e) { /* malformed %-escape: ignore */ }
+		loadNote(start);
 	});
 //]]></script>
 
