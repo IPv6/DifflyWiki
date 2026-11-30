@@ -36,7 +36,8 @@ A tiny, git-diff-friendly single-file wiki - an empty wiki is about 50 KB.
   * The wiki HTML file is also well-formed XML (XHTML-style), and saving keeps it that way
   * Note content is wrapped in CDATA when saved, so file source stays readable (no escaped entities)
   * In some ways it resembles TiddlyWiki Classic, with improvements
-* Internals: all UI strings are collected in one STRINGS table for easy localization
+* Internals: all UI strings are collected in one table (`<script id="wiki_i18n">` in the head) for easy localization; a host page can set its own `window.STRINGS` before the wiki loads, and missing entries fall back to English
+* Internals: the page style (including icons) is in `<style id="wiki_theme">` in the head
 * Works with [TiddlyStow v1](https://btheado.github.io/tiddlystow/) and [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2)
   * Tested with v1: in-place save (open the wiki file there; Save writes straight back into that file)
   * v1 requires a browser with the File System Access API, e.g. Chrome, Edge
@@ -78,6 +79,26 @@ yq -p xml -oj '[.html.head.script.vault.note] | flatten | map({"id": .["+@id"], 
 * xmlstarlet: a `&` in a `-v` value must be written as `&amp;`
 * yq: read-only. When writing XML, it drops the CDATA around the page's script and style, so the page stops working
 * Don't reformat the file with `xmllint --format` or `xmlstarlet fo`
+
+### Theme and strings sections
+
+The page style (`wiki_theme`) and the UI strings (`wiki_i18n`) are separate sections in the head, so they can be swapped out, for example to apply a theme or a translation to an existing wiki.
+Read them with xmllint (`sed '1d;$d'` drops the first and last line, which belong to the section's CDATA wrapper), and replace them line by line with sed:
+
+```
+# extract
+xmllint --xpath 'string(//style[@id="wiki_theme"])' diffly-wiki.html | sed '1d;$d' > theme.css
+xmllint --xpath 'string(//script[@id="wiki_i18n"])' diffly-wiki.html | sed '1d;$d' > strings.js
+
+# replace (macOS sed; on Linux use sed -i without '')
+sed -i '' -e '/^<style id="wiki_theme">/,/^\/\*\]\]>\*\/<\/style>$/{' -e '/^<style id="wiki_theme">/r theme.css' \
+  -e '/^<style id="wiki_theme">/b' -e '/^\/\*\]\]>\*\/<\/style>$/b' -e d -e '}' diffly-wiki.html
+sed -i '' -e '/^<script id="wiki_i18n">/,/^\/\/\]\]><\/script>$/{' -e '/^<script id="wiki_i18n">/r strings.js' \
+  -e '/^<script id="wiki_i18n">/b' -e '/^\/\/\]\]><\/script>$/b' -e d -e '}' diffly-wiki.html
+```
+
+* Use xmllint for these sections, not xmlstarlet: xmlstarlet escapes `<`, `>` and `&` in what it prints and writes (even inside CDATA), which breaks CSS and JavaScript
+* The replacement must not contain `]]>`, and `strings.js` must keep defining `EN_STRINGS` and the two lines after it
 
 ## Moving notes from an old TiddlyWiki
 
