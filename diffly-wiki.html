@@ -438,7 +438,8 @@ Link your main notes here
 	}
 
 	// The TW5 compatibility shim (end of script) may take over saving: $tw.diffly.save*()
-	// return true when they handled it (Tiddloid, TiddlyStow). Otherwise: a normal download.
+	// return true when they handled it (Tiddloid, TiddlyStow, WebDAV PUT). Next comes
+	// saving into a picked file (Chrome, Edge); otherwise a normal download.
 	function downloadText(text, filename, type) {
 		if (!window.$tw?.diffly?.saveDownload(text, filename)) download(new Blob([text], { type }), filename);
 	}
@@ -448,15 +449,56 @@ Link your main notes here
 		const signature = changeSignature(); // what this save contains; edits made while it runs stay unsaved
 		// Some savers report back later (TiddlyStow writes the file asynchronously)
 		const done = err => {
+			if (err?.name === 'AbortError') return; // file picker closed: nothing saved, nothing to report
 			if (err) return alert(t('saveFailed', { error: err.message || err }));
 			savedSignature = signature;
 			updateExportState();
 			showSavedToast();
 		};
-		if (!window.$tw?.diffly?.saveWiki(html, done)) {
+		if (!window.$tw?.diffly?.saveWiki(html, done) && !saveToFile(html, done)) {
 			download(new Blob([html], { type: 'text/html' }), exportFilename());
 			done();
 		}
+	}
+
+	// === SAVING INTO A PICKED FILE (File System Access API: Chrome, Edge, Opera desktop) ===
+	// The first Save asks which file to save into: pick this wiki's own file. Later saves
+	// write straight into it. The choice is remembered per page address in IndexedDB, so
+	// after a browser restart the browser only asks once to allow editing the file again.
+	let saveFileHandle = null;
+	const SAVE_FILE_KEY = location.href.split('#')[0];
+	const fileHandles = mode => new Promise((resolve, reject) => {
+		const open = indexedDB.open('diffly-wiki', 1);
+		open.onupgradeneeded = () => open.result.createObjectStore('save-files');
+		open.onerror = () => reject(open.error);
+		open.onsuccess = () => resolve(open.result.transaction('save-files', mode).objectStore('save-files'));
+	});
+	if (window.showSaveFilePicker) {
+		fileHandles('readonly').then(store => {
+			const get = store.get(SAVE_FILE_KEY);
+			get.onsuccess = () => { saveFileHandle = saveFileHandle || get.result || null; };
+		}).catch(() => {}); // no IndexedDB (private window...): the picker just asks again
+	}
+
+	function saveToFile(html, done) {
+		if (!window.showSaveFilePicker) return false;
+		(async () => {
+			let handle = saveFileHandle;
+			if (handle && await handle.requestPermission({ mode: 'readwrite' }) !== 'granted') handle = null;
+			if (!handle) {
+				handle = await window.showSaveFilePicker({ suggestedName: exportFilename(),
+					types: [{ description: 'HTML', accept: { 'text/html': ['.html', '.htm'] } }] });
+				saveFileHandle = handle;
+				fileHandles('readwrite').then(store => store.put(handle, SAVE_FILE_KEY)).catch(() => {});
+			}
+			const file = await handle.createWritable();
+			await file.write(html);
+			await file.close();
+		})().then(() => done(), err => {
+			if (err?.name !== 'AbortError') saveFileHandle = null; // moved or deleted file: ask again next time
+			done(err);
+		});
+		return true;
 	}
 
 	// "Saved successfully" toast for 5 s. Each save restarts the timer, so repeated

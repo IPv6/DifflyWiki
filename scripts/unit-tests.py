@@ -29,6 +29,7 @@ HERE = Path(__file__).resolve().parent
 WIKI = HERE.parent / 'diffly-wiki.html'
 TW2JSON = HERE / 'tw2json.py'
 SECTIONS = HERE / 'sections.py'
+SERVE = HERE / 'serve.py'
 for arg in sys.argv[1:]:
     if arg.endswith(('.html', '.htm')):
         WIKI = Path(arg).resolve()
@@ -334,7 +335,9 @@ await check('delete: removes the note, opens the index note for reading', () => 
 });
 
 await check('save: plain download, then saved and the toast shows', () => {
+  const picker = window.showSaveFilePicker; window.showSaveFilePicker = undefined;  // as in Firefox, Safari
   downloads = []; createNewNote('save me'); downloadSelf();
+  window.showSaveFilePicker = picker;
   return downloads.length === 1 && !hasUnsavedChanges() && !document.getElementById('save-toast').hidden || { downloads, dirty: hasUnsavedChanges() };
 });
 await check('save: Tiddloid twi bridge receives the page', () => {
@@ -355,6 +358,25 @@ await check('save: TiddlyStow v1 customSaver, success and failure', async () => 
   const failed = /disk full/.test(lastAlert) && hasUnsavedChanges();
   delete $tw.customSaver;
   return ok && failed && downloads.length === 1 || { got, waiting, lastAlert };
+});
+
+await check('save: into a picked file, picked only once (File System Access)', async () => {
+  const writes = []; let picks = 0;
+  const handle = { requestPermission: async () => 'granted',
+                   createWritable: async () => ({ write: async text => { writes.push(text); }, close: async () => {} }) };
+  const picker = window.showSaveFilePicker;
+  window.showSaveFilePicker = async () => { picks++; return handle; };
+  saveFileHandle = null; downloads = [];
+  createNewNote('file 1'); downloadSelf(); await sleep(50);
+  const first = writes.length === 1 && !hasUnsavedChanges();
+  createNewNote('file 2'); downloadSelf(); await sleep(50);
+  const second = writes.length === 2 && picks === 1 && writes[1] === buildExportHtml();
+  window.showSaveFilePicker = async () => { throw new DOMException('closed', 'AbortError'); };
+  saveFileHandle = null; lastAlert = null;
+  createNewNote('file 3'); downloadSelf(); await sleep(50);
+  const cancelled = lastAlert === null && hasUnsavedChanges();
+  window.showSaveFilePicker = picker; saveFileHandle = null;
+  return first && second && cancelled && downloads.length === 0 || { writes: writes.length, picks, lastAlert, downloads };
 });
 
 data.exportEdited = buildExportHtml();
@@ -543,6 +565,62 @@ class SectionsTests(unittest.TestCase):
                     self.assertNotEqual(r.returncode, 0)
                     self.assertIn('not replaced', r.stderr)
             self.assertEqual(wiki.read_text(encoding='utf-8'), SRC)
+
+
+class ServeTests(unittest.TestCase):
+    """scripts/serve.py: saving by PUT into existing wiki files, and what it refuses."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.root = Path(tempfile.mkdtemp(prefix='diffly-test-'))
+        cls.tmp = cls.root / 'site'  # the served folder; outside.html sits next to it
+        cls.tmp.mkdir()
+        (cls.tmp / 'wiki.html').write_text(make_page(SRC, PUT_SUITE), encoding='utf-8')
+        (cls.tmp / 'notes.txt').write_text('not a wiki', encoding='utf-8')
+        (cls.root / 'outside.html').write_text('outside', encoding='utf-8')
+        cls.proc = subprocess.Popen([sys.executable, str(SERVE), str(cls.tmp), '--port', '0', '--backups'],
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        cls.port = int(re.search(r'127\.0\.0\.1:(\d+)/', cls.proc.stdout.readline()).group(1))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.proc.terminate()
+        cls.proc.wait(10)
+        cls.proc.stdout.close()
+        shutil.rmtree(cls.root, ignore_errors=True)
+
+    def request(self, method, path, body=None, headers=None):
+        import http.client
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)
+        conn.request(method, path, body=body, headers=headers or {})
+        r = conn.getresponse()
+        r.read()
+        conn.close()
+        return r
+
+    def test_serves_and_offers_put(self):
+        r = self.request('GET', '/wiki.html')
+        self.assertEqual((r.status, r.getheader('Cache-Control')), (200, 'no-store'))
+        self.assertIsNotNone(self.request('OPTIONS', '/wiki.html').getheader('dav'))
+
+    def test_refuses_unsafe_saves(self):
+        before = (self.tmp / 'wiki.html').read_bytes()
+        cases = [('/notes.txt', {}, 403), ('/new.html', {}, 404), ('/../outside.html', {}, 404), ('/%2e%2e/outside.html', {}, 404),
+                 ('/wiki.html', {'Origin': 'http://evil.example'}, 403), ('/wiki.html', {'Host': 'evil.example'}, 403)]
+        for path, headers, status in cases:
+            with self.subTest(path=path, headers=headers):
+                self.assertEqual(self.request('PUT', path, b'<html>x</html>', headers).status, status)
+        self.assertEqual((self.tmp / 'wiki.html').read_bytes(), before)
+        self.assertEqual((self.tmp / 'notes.txt').read_text(), 'not a wiki')
+        self.assertEqual((self.root / 'outside.html').read_text(), 'outside')
+        self.assertFalse((self.tmp / 'new.html').exists())
+
+    @unittest.skipUnless(CHROME, 'Chrome/Chromium not found')
+    def test_wiki_saves_into_the_file(self):
+        d = run_chrome(f'http://127.0.0.1:{self.port}/wiki.html', str(self.tmp))['data']
+        self.assertEqual((d['downloads'], d['dirty']), (0, False))
+        self.assertEqual((self.tmp / 'wiki.html').read_text(encoding='utf-8'), d['expected'])
+        self.assertTrue(list((self.tmp / 'backups').glob('wiki-*.html')), 'no backup kept')
 
 
 class Tw2JsonTests(unittest.TestCase):

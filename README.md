@@ -14,7 +14,7 @@ A tiny, git-diff-friendly single-file wiki - an empty wiki is about 50 KB.
 * Very slim - the HTML file is basically just your wiki content plus a minimum of vanilla JS
 
 ## Tradeoffs
-* File export only
+* Saving in place needs Chrome/Edge or a small helper (see Saving); otherwise Save downloads a copy
 * Basic Markdown only
 * Basic set of settings
 * Default theme only (TiddlyWiki 5-like)
@@ -23,6 +23,14 @@ A tiny, git-diff-friendly single-file wiki - an empty wiki is about 50 KB.
 ## Getting started
 
 * Download the [empty wiki](diffly-wiki.html) and open it in any browser, or work with it from the command line using XML tools like xmlstarlet
+
+## Saving
+
+Save writes the wiki back into its own file when it can, and downloads a copy otherwise:
+* Chrome, Edge, Opera (desktop): the first Save asks which file to save into; pick the wiki file itself, and later saves go straight into it. After a browser restart, the browser asks once to allow editing the file again
+* Any browser: run [scripts/serve.py](scripts/serve.py) (Python 3, no dependencies) on the wiki's folder and open the wiki through it; Save then writes into the file, optionally keeping backups. See its header for usage
+* Also works with TiddlyStow, Tiddloid and WebDAV servers (see below)
+* Otherwise (for example Firefox or Safari opening the file directly), Save downloads a copy
 
 ## More details
 
@@ -97,7 +105,7 @@ python3 scripts/tw2json.py old-wiki.html
 
 ## Tests
 
-[scripts/unit-tests.py](scripts/unit-tests.py) (Python 3.8+, no dependencies) runs basic tests of the main features: it opens a temporary copy of the wiki in headless Chrome and Firefox and checks notes, Markdown, WikiLinks, tags, sorting, settings, saving (download, Tiddloid, TiddlyStow v1 and v2 / WebDAV), JSON import/export and byte-identical export. It also checks the file with xmllint and xmlstarlet and tests `tw2json.py` and `sections.py`. Missing browsers and tools are listed at the start and their tests are skipped. Made on macOS, should work on Linux; on Windows it is untested, and Firefox's helper processes may stay running after the tests.
+[scripts/unit-tests.py](scripts/unit-tests.py) (Python 3.8+, no dependencies) runs basic tests of the main features: it opens a temporary copy of the wiki in headless Chrome and Firefox and checks notes, Markdown, WikiLinks, tags, sorting, settings, saving (download, Tiddloid, TiddlyStow v1 and v2 / WebDAV), JSON import/export and byte-identical export. It also checks the file with xmllint and xmlstarlet and tests `tw2json.py`, `sections.py` and `serve.py`. Missing browsers and tools are listed at the start and their tests are skipped. Made on macOS, should work on Linux; on Windows it is untested, and Firefox's helper processes may stay running after the tests.
 
 ```
 python3 scripts/unit-tests.py             # tests diffly-wiki.html next to the scripts folder
