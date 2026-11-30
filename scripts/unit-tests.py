@@ -28,6 +28,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 WIKI = HERE.parent / 'diffly-wiki.html'
 TW2JSON = HERE / 'tw2json.py'
+SECTIONS = HERE / 'sections.py'
 for arg in sys.argv[1:]:
     if arg.endswith(('.html', '.htm')):
         WIKI = Path(arg).resolve()
@@ -502,6 +503,46 @@ class FileTests(unittest.TestCase):
             self.assertIn('From CLI', d['titles'])
             # the browser's next save puts the page back exactly as it was
             self.assertEqual(after_vault(strip_probe(d['exported'])), after_vault(SRC))
+
+
+class SectionsTests(unittest.TestCase):
+    """scripts/sections.py: theme and strings out and back in."""
+
+    def sections(self, *args):
+        return subprocess.run([sys.executable, str(SECTIONS), *args], capture_output=True, text=True)
+
+    def test_round_trip_and_edit(self):
+        with tempfile.TemporaryDirectory(prefix='diffly-test-') as tmp:
+            wiki, css, js = Path(tmp) / 'wiki.html', Path(tmp) / 'theme.css', Path(tmp) / 'strings.js'
+            wiki.write_text(SRC, encoding='utf-8')
+            for name, out in (('theme', css), ('strings', js)):
+                self.assertEqual(self.sections('extract', str(wiki), name, str(out)).returncode, 0)
+            self.assertIn('.icon-btn', css.read_text(encoding='utf-8'))
+            self.assertIn('EN_STRINGS', js.read_text(encoding='utf-8'))
+            for name, src in (('theme', css), ('strings', js)):
+                self.assertEqual(self.sections('replace', str(wiki), name, str(src)).returncode, 0)
+            self.assertEqual(wiki.read_text(encoding='utf-8'), SRC, 'unchanged sections must give the same file')
+            js.write_text(re.sub(r"export: '[^']*'", "export: 'Speichern'", js.read_text(encoding='utf-8')), encoding='utf-8')
+            self.assertEqual(self.sections('replace', str(wiki), 'strings', str(js)).returncode, 0)
+            edited = wiki.read_text(encoding='utf-8')
+            ET.fromstring(edited)
+            self.assertEqual(edited.replace("export: 'Speichern'", ''), re.sub(r"export: '[^']*'", '', SRC, count=1))
+            if CHROME:
+                wiki.write_text(make_page(edited, "data.save = document.getElementById('export-btn').textContent;"), encoding='utf-8')
+                self.assertEqual(run_chrome(wiki.as_uri(), tmp)['data']['save'], 'Speichern')
+
+    def test_unsafe_code_is_refused(self):
+        with tempfile.TemporaryDirectory(prefix='diffly-test-') as tmp:
+            wiki, bad = Path(tmp) / 'wiki.html', Path(tmp) / 'bad.txt'
+            wiki.write_text(SRC, encoding='utf-8')
+            for name, code in (('theme', 'a { content: "]]>"; }'), ('theme', '</style><b>'),
+                               ('strings', 'const X = 1;'), ('strings', "const EN_STRINGS = {}; '</script>'")):
+                with self.subTest(code):
+                    bad.write_text(code, encoding='utf-8')
+                    r = self.sections('replace', str(wiki), name, str(bad))
+                    self.assertNotEqual(r.returncode, 0)
+                    self.assertIn('not replaced', r.stderr)
+            self.assertEqual(wiki.read_text(encoding='utf-8'), SRC)
 
 
 class Tw2JsonTests(unittest.TestCase):

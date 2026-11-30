@@ -83,23 +83,9 @@ yq -p xml -oj '[.html.head.script.vault.note] | flatten | map({"id": .["+@id"], 
 
 ### Theme and strings sections
 
-The page style (`wiki_theme`) and the UI strings (`wiki_i18n`) are separate sections in the head, so they can be swapped out, for example to apply a theme or a translation to an existing wiki.
-Read them with xmllint (`sed '1d;$d'` drops the first and last line, which belong to the section's CDATA wrapper), and replace them line by line with sed:
-
-```
-# extract
-xmllint --xpath 'string(//style[@id="wiki_theme"])' diffly-wiki.html | sed '1d;$d' > theme.css
-xmllint --xpath 'string(//script[@id="wiki_i18n"])' diffly-wiki.html | sed '1d;$d' > strings.js
-
-# replace (macOS sed; on Linux use sed -i without '')
-sed -i '' -e '/^<style id="wiki_theme">/,/^\/\*\]\]>\*\/<\/style>$/{' -e '/^<style id="wiki_theme">/r theme.css' \
-  -e '/^<style id="wiki_theme">/b' -e '/^\/\*\]\]>\*\/<\/style>$/b' -e d -e '}' diffly-wiki.html
-sed -i '' -e '/^<script id="wiki_i18n">/,/^\/\/\]\]><\/script>$/{' -e '/^<script id="wiki_i18n">/r strings.js' \
-  -e '/^<script id="wiki_i18n">/b' -e '/^\/\/\]\]><\/script>$/b' -e d -e '}' diffly-wiki.html
-```
-
-* Use xmllint for these sections, not xmlstarlet: xmlstarlet escapes `<`, `>` and `&` in what it prints and writes (even inside CDATA), which breaks CSS and JavaScript
-* The replacement must not contain `]]>`, and `strings.js` must keep defining `EN_STRINGS` and the two lines after it
+The page style (`wiki_theme`) and the UI strings (`wiki_i18n`) are separate sections in the head, so they can be swapped from the command line, for example to apply a theme or a translation to an existing wiki.
+[scripts/sections.py](scripts/sections.py) (Python 3, no dependencies) extracts them and puts them back, refusing code that would break the page.
+Its header has usage examples, and also a command-line-only way (xmllint + sed) without those checks.
 
 ## Moving notes from an old TiddlyWiki
 
@@ -111,7 +97,7 @@ python3 scripts/tw2json.py old-wiki.html
 
 ## Tests
 
-[scripts/unit-tests.py](scripts/unit-tests.py) (Python 3.8+, no dependencies) runs basic tests of the main features: it opens a temporary copy of the wiki in headless Chrome and Firefox and checks notes, Markdown, WikiLinks, tags, sorting, settings, saving (download, Tiddloid, TiddlyStow v1 and v2 / WebDAV), JSON import/export and byte-identical export. It also checks the file with xmllint and xmlstarlet and tests `tw2json.py`. Missing browsers and tools are listed at the start and their tests are skipped. Made on macOS, should work on Linux; on Windows it is untested, and Firefox's helper processes may stay running after the tests.
+[scripts/unit-tests.py](scripts/unit-tests.py) (Python 3.8+, no dependencies) runs basic tests of the main features: it opens a temporary copy of the wiki in headless Chrome and Firefox and checks notes, Markdown, WikiLinks, tags, sorting, settings, saving (download, Tiddloid, TiddlyStow v1 and v2 / WebDAV), JSON import/export and byte-identical export. It also checks the file with xmllint and xmlstarlet and tests `tw2json.py` and `sections.py`. Missing browsers and tools are listed at the start and their tests are skipped. Made on macOS, should work on Linux; on Windows it is untested, and Firefox's helper processes may stay running after the tests.
 
 ```
 python3 scripts/unit-tests.py             # tests diffly-wiki.html next to the scripts folder
