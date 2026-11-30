@@ -164,6 +164,7 @@ Link your main notes here
 		confirmDelete: 'Delete note "{title}"?',
 		cannotDeleteLast: 'Cannot delete the last note.',
 		untitled: 'Untitled',
+		pageTitle: '{note} - {wiki}', // browser tab: the open note's title, then the wiki's own <title>
 		stats: 'Stats · Notes: {notes} · Tags: {tags} · Last edited: {date}', // in place of visits when there are none; " · " splits parts
 		newNoteTitle: '{YYYY}-{MM}-{DD} Untitled', // default for the "New note title" setting
 		newNoteContent: 'Start writing...\n{date} #draft', // {date}: now, shown like the date under a title
@@ -708,6 +709,12 @@ Link your main notes here
 			.replace(/\uE000(\d+)\uE001/g, (m, i) => stash[i]);
 	}
 
+	// The wiki's own <title> (from the untouched copy of the page; the tab title itself changes)
+	const wikiTitle = () => pristineRoot?.querySelector('title')?.textContent || document.title;
+	function showNoteInTabTitle(note) {
+		document.title = t('pageTitle', { note: note.title || t('untitled'), wiki: wikiTitle() });
+	}
+
 	function loadNote(id) {
 		currentId = id;
 		const note = db.find(n => n.id === id);
@@ -715,6 +722,7 @@ Link your main notes here
 		visits = [id, ...visits.filter(v => v !== id)].slice(0, +settings.visitsCap);
 
 		titleEl.value = note.title;
+		showNoteInTabTitle(note);
 		editorEl.value = note.content;
 		subEl.textContent = formatUpdated(note.updated);
 		viewerEl.innerHTML = parseMarkdown(note.content);
@@ -904,6 +912,7 @@ Link your main notes here
 		const note = db.find(n => n.id === currentId);
 		if (note) {
 			note.title = titleEl.value;
+			showNoteInTabTitle(note);
 			note.content = editorEl.value;
 			note.updated = nowIso();
 			subEl.textContent = formatUpdated(note.updated);
@@ -998,11 +1007,11 @@ Link your main notes here
 	// then writes the wiki into its own window, so $tw may already exist: it is extended,
 	// not replaced. TiddlyStow v2 serves the file from a URL and saves it on HTTP PUT.
 	{
-		window.version = { title: document.title };
+		window.version = { title: wikiTitle() };
 		// Palette lookup: page-background colours Tiddloid's toolbar like the page
 		const TW_TEXT = {
 			// App title bar: the index note's title, and its text as plain words, clipped
-			'$:/SiteTitle': () => indexNote()?.title || document.title,
+			'$:/SiteTitle': () => indexNote()?.title || wikiTitle(),
 			'$:/SiteSubtitle': () => clip(plainText(indexNote()?.content || ''), VISIT_TITLE_MAX),
 			'$:/config/Tiddloid/ApplyTheme': () => 'yes',
 			'$:/palette': () => '$:/palettes/Diffly',

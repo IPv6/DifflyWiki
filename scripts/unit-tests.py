@@ -188,7 +188,8 @@ await check('strings: tooltips and placeholders are set', () => {
   return bad.length ? bad.map(e => e.id || e.name) : true;
 });
 await check('strings: English fills every key', () => eq(Object.keys(EN_STRINGS).filter(k => !(k in STRINGS)), []));
-await check('tiddloid: version.title is the page title', () => eq(version.title, document.title));
+await check("tiddloid: version.title is the wiki's own title", () => eq(version.title, pristineRoot.querySelector('title').textContent));
+await check('tab title: open note, then the wiki title', () => eq(document.title, t('pageTitle', { note: note(currentId).title, wiki: wikiTitle() })));
 
 resetTags();  // the wiki may have been saved with a tag filter on; the tests need the full list
 
@@ -205,6 +206,7 @@ await check('notes: editing title and text updates the note', () => {
   const n = note(aId);
   return n.title === 'Alpha' && n.content.startsWith('# Head') || n;
 });
+await check('tab title: follows a renamed note', () => eq(document.title, 'Alpha - ' + wikiTitle()));
 await check('notes: Enter in the title ends editing', () => {
   titleEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   return !isEditing || 'still editing';
