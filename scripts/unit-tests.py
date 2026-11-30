@@ -524,7 +524,7 @@ class FileTests(unittest.TestCase):
         subprocess.run([XMLLINT, '--noout', str(WIKI)], check=True)
         count = subprocess.run([XMLLINT, '--xpath', 'count(//note)', str(WIKI)], capture_output=True, text=True, encoding='utf-8', check=True).stdout
         self.assertEqual(int(count), len(ET.fromstring(SRC).findall('.//note')))
-        css = subprocess.run([XMLLINT, '--xpath', "string(//style[@id = 'wiki_theme'])", str(WIKI)], capture_output=True, text=True, encoding='utf-8', check=True).stdout
+        css = subprocess.run([XMLLINT, '--xpath', "string(//style[@id = 'wiki_theme'])", str(WIKI)], capture_output=True, text=True, encoding='utf-8', check=True).stdout # spaces around '=' are essential for Windows+MSYS2
         self.assertIn('.icon-btn', css)
 
     @unittest.skipUnless(XMLSTARLET, 'xmlstarlet not found')
@@ -533,7 +533,7 @@ class FileTests(unittest.TestCase):
             copy = Path(tmp) / 'wiki.html'
             copy.write_text(SRC, encoding='utf-8', newline='\n')
             ed = lambda *args: subprocess.run([XMLSTARLET, 'ed', '-L', '-O', '-P', *args, str(copy)], check=True)
-            ed('-u', '//note[@id=".index"]/title', '-v', 'Home')
+            ed('-u', '//note[@id = ".index"]/title', '-v', 'Home') # spaces around '=' are essential for Windows+MSYS2
             ed('-s', '//vault', '-t', 'elem', '-n', 'note',
                '-s', '//vault/note[last()]', '-t', 'elem', '-n', 'title', '-v', 'From CLI',
                '-s', '//vault/note[last()]', '-t', 'elem', '-n', 'content', '-v', 'Some text #cli')
