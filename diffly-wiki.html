@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8" />
 <script id="diffly-vault" type="application/xml">
-<vault version="1" sort="date" order="desc" showTags="true" showSearch="true" visitsCap="20" visitsPlace="below" newTitle="{YYYY}-{MM}-{DD} Untitled" dateFormat="" filterTags="">
+<vault version="1" sort="date-RO" showTags="true" showSearch="true" visitsCap="20" visitsPlace="below" newTitle="{YYYY}-{MM}-{DD} Untitled" dateFormat="" filterTags="">
 
 <note id="description" updated="2026-11-25T09:00:00Z">
 <title>Description</title>
@@ -115,7 +115,7 @@ Link your main notes here
 	.settings .io { display: flex; gap: 8px; margin-top: 2px; }
 	.settings .io .btn { flex: 1; padding: 3px 6px; }
 	.settings select, .settings input { font: inherit; }
-	.settings select, .settings input[type="number"] { width: 8.5em; height: 1.8em; flex: none; }
+	.settings select, .settings input[type="number"] { width: 10.5em; height: 1.8em; flex: none; }
 	.settings input[type="number"] { padding: 0 4px; }
 	#search { font: inherit; font-size: 0.85em; color: var(--text); background: #fff; border: 1px solid var(--rule); border-radius: 4px; padding: 3px 7px; outline: none; margin-bottom: 10px; }
 	#search:focus { border-color: var(--focus); box-shadow: 0 0 0 2px rgba(87, 120, 216, 0.35); }
@@ -172,11 +172,11 @@ Link your main notes here
 		indexContent: '# Start page of this wiki\nLink your main notes here',
 		settings: 'Settings',
 		sortBy: 'Sort notes by',
-		sortDate: 'Date',
-		sortTitle: 'Title',
-		sortOrder: 'Order',
-		orderDesc: 'Descending',
-		orderAsc: 'Ascending',
+		sortTitleAZ: 'Title, A-Z',
+		sortTitleZA: 'Title, Z-A',
+		sortDateRO: 'Date, recent first',
+		sortDateOR: 'Date, recent last',
+		sortIdAZ: 'Id, A-Z',
 		showTags: 'Show tags filter',
 		showSearch: 'Show search',
 		visitsCap: 'Recent visits to keep',
@@ -229,9 +229,7 @@ Link your main notes here
 		<label class="check"><input type="checkbox" name="showTags" /><span data-l10n="showTags">·</span></label>
 		<label class="check"><input type="checkbox" name="showSearch" /><span data-l10n="showSearch">·</span></label>
 		<label><span data-l10n="sortBy">·</span>
-			<select name="sort"><option value="date" data-l10n="sortDate">·</option><option value="title" data-l10n="sortTitle">·</option></select></label>
-		<label><span data-l10n="sortOrder">·</span>
-			<select name="order"><option value="desc" data-l10n="orderDesc">·</option><option value="asc" data-l10n="orderAsc">·</option></select></label>
+			<select name="sort"><option value="title-AZ" data-l10n="sortTitleAZ">·</option><option value="title-ZA" data-l10n="sortTitleZA">·</option><option value="date-RO" data-l10n="sortDateRO">·</option><option value="date-OR" data-l10n="sortDateOR">·</option><option value="id-AZ" data-l10n="sortIdAZ">·</option></select></label>
 		<label><span data-l10n="visitsPlace">·</span>
 			<select name="visitsPlace"><option value="below" data-l10n="placeBelow">·</option><option value="above" data-l10n="placeAbove">·</option></select></label>
 		<label><span data-l10n="visitsCap">·</span>
@@ -313,8 +311,7 @@ Link your main notes here
 	// [default, allowed values or a check]; anything missing or invalid falls back
 	// to the default. Values stay strings, exactly as stored in the file.
 	const SETTINGS = {
-		sort: ['date', ['date', 'title']],
-		order: ['desc', ['desc', 'asc']],
+		sort: ['date-RO', ['title-AZ', 'title-ZA', 'date-RO', 'date-OR', 'id-AZ']],
 		showTags: ['true', ['true', 'false']],
 		showSearch: ['true', ['true', 'false']],
 		visitsCap: ['20', v => /^\d{1,3}$/.test(v) && +v >= 1 && +v <= 100],
@@ -726,13 +723,18 @@ Link your main notes here
 	}
 
 	// === SETTINGS ===
-	// Sidebar list order, from the "sort" and "order" settings
+	// Sidebar list order, from the "sort" setting; ties go by id, so the order is stable.
+	// Id order suits hand-written wikis whose ids are chosen to sort (01-intro, 02-setup...)
 	function listOrder() {
-		const dir = settings.order === 'asc' ? 1 : -1;
 		const byTitle = (a, b) => cmp(a.title.toLowerCase(), b.title.toLowerCase()) || cmp(a.title, b.title);
-		return [...db].sort(settings.sort === 'title'
-			? (a, b) => dir * byTitle(a, b)
-			: (a, b) => dir * (timeOf(a) - timeOf(b)));
+		const order = {
+			'title-AZ': byTitle,
+			'title-ZA': (a, b) => byTitle(b, a),
+			'date-RO': (a, b) => timeOf(b) - timeOf(a),
+			'date-OR': (a, b) => timeOf(a) - timeOf(b),
+			'id-AZ': () => 0,
+		}[settings.sort];
+		return [...db].sort((a, b) => order(a, b) || cmp(a.id, b.id));
 	}
 
 	const settingsForm = () => document.getElementById('settings-panel');
