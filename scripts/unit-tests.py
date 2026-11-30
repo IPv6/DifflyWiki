@@ -99,7 +99,7 @@ def strip_probe(text):
 def run_chrome(url, tmp):
     out = subprocess.run([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
                           f'--user-data-dir={tmp}/chrome-profile', '--virtual-time-budget=8000', '--dump-dom', url],
-                         capture_output=True, text=True, timeout=120).stdout
+                         capture_output=True, text=True, encoding='utf-8', timeout=120).stdout
     m = re.search(r'<textarea id="diffly-test-result">(.*?)</textarea>', out, re.S)
     if not m:
         raise AssertionError('no result from Chrome; page output starts with:\n' + out[:500])
@@ -116,7 +116,7 @@ def run_firefox(url, tmp):
         'browser.aboutwelcome.enabled': 'false',
     }.items()) + '\n')
     proc = subprocess.Popen([FIREFOX, '--headless', '--no-remote', '--profile', str(profile), url],
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8',
                             start_new_session=not WINDOWS)  # own process group, stopped as a whole below
     found = []
     def read():
@@ -514,14 +514,14 @@ class FileTests(unittest.TestCase):
         self.assertIsNotNone(vault)
         self.assertTrue(vault.findall('note'))
         for section in ('style', 'script'):
-            self.assertIsNotNone(root.find(f'./head/{section}[@id="wiki_{"theme" if section == "style" else "i18n"}"]'))
+            self.assertIsNotNone(root.find(f"./head/{section}[@id='wiki_{'theme' if section == 'style' else 'i18n'}']"))
 
     @unittest.skipUnless(XMLLINT, 'xmllint not found')
     def test_xmllint_reads_notes_and_sections(self):
         subprocess.run([XMLLINT, '--noout', str(WIKI)], check=True)
-        count = subprocess.run([XMLLINT, '--xpath', 'count(//note)', str(WIKI)], capture_output=True, text=True, check=True).stdout
+        count = subprocess.run([XMLLINT, '--xpath', 'count(//note)', str(WIKI)], capture_output=True, text=True, encoding='utf-8', check=True).stdout
         self.assertEqual(int(count), len(ET.fromstring(SRC).findall('.//note')))
-        css = subprocess.run([XMLLINT, '--xpath', 'string(//style[@id="wiki_theme"])', str(WIKI)], capture_output=True, text=True, check=True).stdout
+        css = subprocess.run([XMLLINT, '--xpath', "string(//style[@id='wiki_theme'])", str(WIKI)], capture_output=True, text=True, encoding='utf-8', check=True).stdout
         self.assertIn('.icon-btn', css)
 
     @unittest.skipUnless(XMLSTARLET, 'xmlstarlet not found')
@@ -551,7 +551,7 @@ class SectionsTests(unittest.TestCase):
     """scripts/sections.py: theme and strings out and back in."""
 
     def sections(self, *args):
-        return subprocess.run([sys.executable, str(SECTIONS), *args], capture_output=True, text=True)
+        return subprocess.run([sys.executable, str(SECTIONS), *args], capture_output=True, text=True, encoding='utf-8')
 
     def test_round_trip_and_edit(self):
         with tempfile.TemporaryDirectory(prefix='diffly-test-') as tmp:
