@@ -47,6 +47,9 @@ def find(*candidates):
     return None
 
 WINDOWS = os.name == 'nt'
+if WINDOWS:
+    os.environ['MSYS2_ARG_CONV_EXCL'] = '*'  # stop MSYS2 xmllint/xmlstarlet from mangling XPath args like //style
+    os.environ['MSYS'] = 'noglob'  # stop MSYS2 from globbing * or [@id=...] when called from native Windows Python
 CHROME = find('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
               '/Applications/Chromium.app/Contents/MacOS/Chromium',
               r'C:\Program Files\Google\Chrome\Application\chrome.exe',
@@ -114,7 +117,7 @@ def run_firefox(url, tmp):
         'datareporting.policy.dataSubmissionEnabled': 'false',
         'toolkit.telemetry.reportingpolicy.firstRun': 'false',
         'browser.aboutwelcome.enabled': 'false',
-    }.items()) + '\n')
+    }.items()) + '\n', newline='\n')
     proc = subprocess.Popen([FIREFOX, '--headless', '--no-remote', '--profile', str(profile), url],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8',
                             start_new_session=not WINDOWS)  # own process group, stopped as a whole below
@@ -158,7 +161,7 @@ class Server:
             def do_PUT(s):
                 body = s.rfile.read(int(s.headers['Content-Length'])).decode('utf-8')
                 server.puts.append(body)
-                (folder / s.path.lstrip('/')).write_text(body, encoding='utf-8')
+                (folder / s.path.lstrip('/')).write_text(body, encoding='utf-8', newline='\n')
                 s.send_response(200)
                 s.send_header('Content-Length', '0')
                 s.end_headers()
@@ -451,7 +454,7 @@ class BrowserTests:
     @classmethod
     def open(cls, page, name='wiki.html', suffix='', url=None):
         path = cls.tmp / name
-        path.write_text(page, encoding='utf-8')
+        path.write_text(page, encoding='utf-8', newline='\n')
         return cls.browse(url or path.as_uri() + suffix, str(cls.tmp))
 
     def test_in_page_checks(self):
@@ -486,7 +489,7 @@ class BrowserTests:
     def test_put_saving_like_tiddlystow_v2(self):
         server = Server(self.tmp)
         try:
-            (self.tmp / 'put.html').write_text(make_page(SRC, PUT_SUITE), encoding='utf-8')
+            (self.tmp / 'put.html').write_text(make_page(SRC, PUT_SUITE), encoding='utf-8', newline='\n')
             d = self.browse(f'http://127.0.0.1:{server.port}/put.html', str(self.tmp))['data']
         finally:
             server.close()
@@ -521,14 +524,14 @@ class FileTests(unittest.TestCase):
         subprocess.run([XMLLINT, '--noout', str(WIKI)], check=True)
         count = subprocess.run([XMLLINT, '--xpath', 'count(//note)', str(WIKI)], capture_output=True, text=True, encoding='utf-8', check=True).stdout
         self.assertEqual(int(count), len(ET.fromstring(SRC).findall('.//note')))
-        css = subprocess.run([XMLLINT, '--xpath', "string(//style[@id='wiki_theme'])", str(WIKI)], capture_output=True, text=True, encoding='utf-8', check=True).stdout
+        css = subprocess.run([XMLLINT, '--xpath', "string(//style[@id = 'wiki_theme'])", str(WIKI)], capture_output=True, text=True, encoding='utf-8', check=True).stdout
         self.assertIn('.icon-btn', css)
 
     @unittest.skipUnless(XMLSTARLET, 'xmlstarlet not found')
     def test_xmlstarlet_edits_keep_the_page_working(self):
         with tempfile.TemporaryDirectory(prefix='diffly-test-') as tmp:
             copy = Path(tmp) / 'wiki.html'
-            copy.write_text(SRC, encoding='utf-8')
+            copy.write_text(SRC, encoding='utf-8', newline='\n')
             ed = lambda *args: subprocess.run([XMLSTARLET, 'ed', '-L', '-O', '-P', *args, str(copy)], check=True)
             ed('-u', '//note[@id=".index"]/title', '-v', 'Home')
             ed('-s', '//vault', '-t', 'elem', '-n', 'note',
@@ -539,7 +542,7 @@ class FileTests(unittest.TestCase):
             if not CHROME:
                 self.skipTest('Chrome not found: edit checked as XML only')
             page = make_page(edited, VIEW_SUITE)
-            copy.write_text(page, encoding='utf-8')
+            copy.write_text(page, encoding='utf-8', newline='\n')
             d = run_chrome(copy.as_uri(), tmp)['data']
             self.assertIn('Home', d['titles'])
             self.assertIn('From CLI', d['titles'])
@@ -556,7 +559,7 @@ class SectionsTests(unittest.TestCase):
     def test_round_trip_and_edit(self):
         with tempfile.TemporaryDirectory(prefix='diffly-test-') as tmp:
             wiki, css, js = Path(tmp) / 'wiki.html', Path(tmp) / 'theme.css', Path(tmp) / 'strings.js'
-            wiki.write_text(SRC, encoding='utf-8')
+            wiki.write_text(SRC, encoding='utf-8', newline='\n')
             for name, out in (('theme', css), ('strings', js)):
                 self.assertEqual(self.sections('extract', str(wiki), name, str(out)).returncode, 0)
             self.assertIn('.icon-btn', css.read_text(encoding='utf-8'))
@@ -564,23 +567,23 @@ class SectionsTests(unittest.TestCase):
             for name, src in (('theme', css), ('strings', js)):
                 self.assertEqual(self.sections('replace', str(wiki), name, str(src)).returncode, 0)
             self.assertEqual(wiki.read_text(encoding='utf-8'), SRC, 'unchanged sections must give the same file')
-            js.write_text(re.sub(r"export: '[^']*'", "export: 'Speichern'", js.read_text(encoding='utf-8')), encoding='utf-8')
+            js.write_text(re.sub(r"export: '[^']*'", "export: 'Speichern'", js.read_text(encoding='utf-8')), encoding='utf-8', newline='\n')
             self.assertEqual(self.sections('replace', str(wiki), 'strings', str(js)).returncode, 0)
             edited = wiki.read_text(encoding='utf-8')
             ET.fromstring(edited)
             self.assertEqual(edited.replace("export: 'Speichern'", ''), re.sub(r"export: '[^']*'", '', SRC, count=1))
             if CHROME:
-                wiki.write_text(make_page(edited, "data.save = document.getElementById('export-btn').textContent;"), encoding='utf-8')
+                wiki.write_text(make_page(edited, "data.save = document.getElementById('export-btn').textContent;"), encoding='utf-8', newline='\n')
                 self.assertEqual(run_chrome(wiki.as_uri(), tmp)['data']['save'], 'Speichern')
 
     def test_unsafe_code_is_refused(self):
         with tempfile.TemporaryDirectory(prefix='diffly-test-') as tmp:
             wiki, bad = Path(tmp) / 'wiki.html', Path(tmp) / 'bad.txt'
-            wiki.write_text(SRC, encoding='utf-8')
+            wiki.write_text(SRC, encoding='utf-8', newline='\n')
             for name, code in (('theme', 'a { content: "]]>"; }'), ('theme', '</style><b>'),
                                ('strings', 'const X = 1;'), ('strings', "const EN_STRINGS = {}; '</script>'")):
                 with self.subTest(code):
-                    bad.write_text(code, encoding='utf-8')
+                    bad.write_text(code, encoding='utf-8', newline='\n')
                     r = self.sections('replace', str(wiki), name, str(bad))
                     self.assertNotEqual(r.returncode, 0)
                     self.assertIn('not replaced', r.stderr)
@@ -595,9 +598,9 @@ class ServeTests(unittest.TestCase):
         cls.root = Path(tempfile.mkdtemp(prefix='diffly-test-'))
         cls.tmp = cls.root / 'site'  # the served folder; outside.html sits next to it
         cls.tmp.mkdir()
-        (cls.tmp / 'wiki.html').write_text(make_page(SRC, PUT_SUITE), encoding='utf-8')
-        (cls.tmp / 'notes.txt').write_text('not a wiki', encoding='utf-8')
-        (cls.root / 'outside.html').write_text('outside', encoding='utf-8')
+        (cls.tmp / 'wiki.html').write_text(make_page(SRC, PUT_SUITE), encoding='utf-8', newline='\n')
+        (cls.tmp / 'notes.txt').write_text('not a wiki', encoding='utf-8', newline='\n')
+        (cls.root / 'outside.html').write_text('outside', encoding='utf-8', newline='\n')
         cls.proc = subprocess.Popen([sys.executable, str(SERVE), str(cls.tmp), '--port', '0', '--backups'],
                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         cls.port = int(re.search(r'127\.0\.0\.1:(\d+)/', cls.proc.stdout.readline()).group(1))
@@ -676,7 +679,6 @@ if __name__ == '__main__':
                                 ('xmllint', XMLLINT, 'xmllint test'), ('xmlstarlet', XMLSTARLET, 'xmlstarlet test')):
         log(f'{name:10} {path}' if path else f'{name:10} not found: {skipped} skipped')
     if WINDOWS:
-        log('Windows: not tested there. After each Firefox test only its main process is stopped;'
-            ' helper firefox.exe processes may stay running (end them in Task Manager).')
+        log('Windows: Warning: helper firefox.exe processes may stay running (end them in Task Manager).')
     log()
     unittest.main()
