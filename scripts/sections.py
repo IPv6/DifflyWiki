@@ -2,8 +2,8 @@
 r"""Extract or replace the theme (CSS) or the UI strings (JavaScript) of a DifflyWiki file.
 
 Both are sections in the page's <head>, wrapped in CDATA so the file stays valid XML:
-  theme    <style id="wiki_theme">/*<![CDATA[*/ ... /*]]>*/</style>
-  strings  <script id="wiki_i18n">//<![CDATA[ ... //]]></script>
+  theme    <style id="wiki-theme">/*<![CDATA[*/ ... /*]]>*/</style>
+  strings  <script id="wiki-i18n">//<![CDATA[ ... //]]></script>
 Extract writes the code between the wrapper lines; replace puts it back, leaving the
 rest of the file byte for byte as it was. Python 3.8+, standard library only.
 
@@ -31,14 +31,14 @@ If a check fails, the file is left unchanged.
 Without Python, from the command line only (xmllint + sed; macOS sed shown, on Linux
 use "sed -i" without the ''):
   # extract: sed drops the first and last line, which belong to the CDATA wrapper
-  xmllint --xpath 'string(//style[@id="wiki_theme"])' diffly-wiki.html | sed '1d;$d' > theme.css
-  xmllint --xpath 'string(//script[@id="wiki_i18n"])' diffly-wiki.html | sed '1d;$d' > strings.js
+  xmllint --xpath 'string(//style[@id="wiki-theme"])' diffly-wiki.html | sed '1d;$d' > theme.css
+  xmllint --xpath 'string(//script[@id="wiki-i18n"])' diffly-wiki.html | sed '1d;$d' > strings.js
 
   # replace: keeps the section's first and last line, swaps everything in between
-  sed -i '' -e '/^<style id="wiki_theme">/,/^\/\*\]\]>\*\/<\/style>$/{' -e '/^<style id="wiki_theme">/r theme.css' \
-    -e '/^<style id="wiki_theme">/b' -e '/^\/\*\]\]>\*\/<\/style>$/b' -e d -e '}' diffly-wiki.html
-  sed -i '' -e '/^<script id="wiki_i18n">/,/^\/\/\]\]><\/script>$/{' -e '/^<script id="wiki_i18n">/r strings.js' \
-    -e '/^<script id="wiki_i18n">/b' -e '/^\/\/\]\]><\/script>$/b' -e d -e '}' diffly-wiki.html
+  sed -i '' -e '/^<style id="wiki-theme">/,/^\/\*\]\]>\*\/<\/style>$/{' -e '/^<style id="wiki-theme">/r theme.css' \
+    -e '/^<style id="wiki-theme">/b' -e '/^\/\*\]\]>\*\/<\/style>$/b' -e d -e '}' diffly-wiki.html
+  sed -i '' -e '/^<script id="wiki-i18n">/,/^\/\/\]\]><\/script>$/{' -e '/^<script id="wiki-i18n">/r strings.js' \
+    -e '/^<script id="wiki-i18n">/b' -e '/^\/\/\]\]><\/script>$/b' -e d -e '}' diffly-wiki.html
 
 Warning: this way has none of the checks above. Code containing "]]>", "</style",
 "</script" or "<!--" breaks the page or the XML, and nothing stops it. Keep a copy.
@@ -51,8 +51,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 SECTIONS = {
-    'theme': (r'<style id="wiki_theme">/\*<!\[CDATA\[\*/\n', r'\n/\*\]\]>\*/</style>', ['</style']),
-    'strings': (r'<script id="wiki_i18n">//<!\[CDATA\[\n', r'\n//\]\]></script>', ['</script', '<!--']),
+    'theme': (r'<style id="wiki-theme">/\*<!\[CDATA\[\*/\n', r'\n/\*\]\]>\*/</style>', ['</style']),
+    'strings': (r'<script id="wiki-i18n">//<!\[CDATA\[\n', r'\n//\]\]></script>', ['</script', '<!--']),
 }
 
 

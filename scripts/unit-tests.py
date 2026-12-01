@@ -495,7 +495,7 @@ class BrowserTests:
         d = self.open(page, 'host.html')['data']
         self.assertEqual((d['lang'], d['save']), ('de', 'Speichern'))
         self.assertTrue(d['editTitle'], 'English fallback missing')
-        block = lambda s: re.search(r'<script id="wiki_i18n">.*?</script>', s, re.S).group(0)
+        block = lambda s: re.search(r'<script id="wiki-i18n">.*?</script>', s, re.S).group(0)
         self.assertEqual(block(d['exported']), block(SRC))
 
     def test_put_saving_like_tiddlystow_v2(self):
@@ -547,14 +547,14 @@ class FileTests(unittest.TestCase):
         self.assertIsNotNone(vault)
         self.assertTrue(vault.findall('note'))
         for section in ('style', 'script'):
-            self.assertIsNotNone(root.find(f"./head/{section}[@id='wiki_{'theme' if section == 'style' else 'i18n'}']"))
+            self.assertIsNotNone(root.find(f"./head/{section}[@id='wiki-{'theme' if section == 'style' else 'i18n'}']"))
 
     @unittest.skipUnless(XMLLINT, 'xmllint not found')
     def test_xmllint_reads_notes_and_sections(self):
         subprocess.run([XMLLINT, '--noout', str(WIKI)], check=True)
         count = subprocess.run([XMLLINT, '--xpath', 'count(//note)', str(WIKI)], capture_output=True, text=True, encoding='utf-8', check=True).stdout
         self.assertEqual(int(count), len(ET.fromstring(SRC).findall('.//note')))
-        css = subprocess.run([XMLLINT, '--xpath', "string(//style[@id = 'wiki_theme'])", str(WIKI)], capture_output=True, text=True, encoding='utf-8', check=True).stdout # spaces around '=' are essential for Windows+MSYS2
+        css = subprocess.run([XMLLINT, '--xpath', "string(//style[@id = 'wiki-theme'])", str(WIKI)], capture_output=True, text=True, encoding='utf-8', check=True).stdout # spaces around '=' are essential for Windows+MSYS2
         self.assertIn('.icon-btn', css)
 
     @unittest.skipUnless(XMLSTARLET, 'xmlstarlet not found')
