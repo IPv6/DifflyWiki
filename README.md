@@ -22,15 +22,15 @@ A tiny, git-diff-friendly single-file wiki - an empty wiki is less then 60 KB.
 
 ## Getting started
 
-* Download the [empty wiki](diffly-wiki.html) and open it in any browser, or work with it from the command line using XML tools like xmlstarlet
+* Download the [empty wiki](diffly-wiki.html) file and open it in any browser, or work with it from the command line using XML tools like xmlstarlet
 
 ## Saving
 
 Save writes the wiki back into its own file when it can, and downloads a copy otherwise:
 * Chrome, Edge, Opera (desktop), wiki opened from disk: the first Save shows an Open dialog; choose the wiki file itself, and later saves go straight into it. After a browser restart, the browser asks once to allow editing the file again
-* Any browser: run [scripts/serve.py](scripts/serve.py) (Python 3, no dependencies) on the wiki's folder and open the wiki through it; Save then writes into the file, optionally keeping backups. See its header for usage
-* Also works with TiddlyStow, Tiddloid and WebDAV servers (see below)
-* Otherwise (for example Firefox or Safari opening the file directly), Save downloads a copy
+* Otherwise - for example Firefox or Safari opening the file directly - Save downloads a copy
+* Also works with [TiddlyStow](https://btheado.github.io/tiddlystow/v2), [Tiddloid](https://github.com/donmor/Tiddloid) and WebDAV servers (see below)
+* Small helper for any browser: run [scripts/serve.py](scripts/serve.py) (Python 3, no dependencies) on the wiki's folder and open the wiki through it; Save then writes into the file, optionally keeping backups. See its header for usage
 
 ## More details
 
