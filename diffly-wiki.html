@@ -439,35 +439,62 @@ Link your main notes here
 		a.remove();
 	}
 
-	// The TW5 compatibility shim (end of script) may take over saving: $tw.diffly.save*()
-	// return true when they handled it (Tiddloid, TiddlyStow, WebDAV PUT). Next comes
-	// saving into the wiki's own file (Chrome, Edge); otherwise a normal download.
-	function downloadText(text, filename, type) {
-		if (!window.$tw?.diffly?.saveDownload(text, filename)) download(new Blob([text], { type }), filename);
-	}
+	// === SAVING ===
+	// Save tries the savers below in order. Each one answers:
+	//   'ok'    saved
+	//   'stop'  nothing saved, on purpose (dialog closed, permission refused): no message
+	//   'pass'  doesn't apply to this page: try the next saver
+	// or throws when saving failed: the error is shown and the changes stay unsaved.
+	// When every saver passes, the page is downloaded.
+	const SAVERS = [saveWithTiddloid, saveWithCustomSaver, saveWithFSA, saveWithWebDAV];
 
-	function downloadSelf() {
+	async function downloadSelf() {
 		const html = buildExportHtml();
 		const signature = changeSignature(); // what this save contains; edits made while it runs stay unsaved
-		// Some savers report back later (TiddlyStow writes the file asynchronously)
-		const done = err => {
-			if (err?.name === 'AbortError') return; // file picker closed: nothing saved, nothing to report
-			if (err) return alert(t('saveFailed', { error: err.message || err }));
+		try {
+			let result = 'pass';
+			for (const saver of SAVERS) if ((result = await saver(html)) !== 'pass') break;
+			if (result === 'stop') return;
+			if (result === 'pass') download(new Blob([html], { type: 'text/html' }), exportFilename());
 			savedSignature = signature;
 			updateExportState();
 			showSavedToast();
-		};
-		if (!window.$tw?.diffly?.saveWiki(html, done) && !saveToFile(html, done)) {
-			download(new Blob([html], { type: 'text/html' }), exportFilename());
-			done();
+		} catch (err) {
+			alert(t('saveFailed', { error: err.message || err }));
 		}
 	}
 
-	// === SAVING INTO THE WIKI'S OWN FILE (File System Access API: Chrome, Edge, Opera desktop) ===
-	// For a wiki opened straight from disk. The first Save shows an Open dialog: choose this
+	// JSON export: through Tiddloid's bridge (it can't take blob downloads), else a download
+	function downloadText(text, filename, type) {
+		if (typeof window.twi?.saveDownload === 'function') window.twi.saveDownload(text, filename);
+		else download(new Blob([text], { type }), filename);
+	}
+
+	// Tiddloid (Android) injects a "twi" bridge that writes the opened file in place.
+	// It reports nothing back, so a call counts as saved.
+	async function saveWithTiddloid(html) {
+		if (typeof window.twi?.saveWiki !== 'function') return 'pass';
+		window.twi.saveWiki(html);
+		return 'ok';
+	}
+
+	// TiddlyWiki's "custom saver" hook, $tw.customSaver.save(text, method, callback), set by
+	// TiddlyStow v1 and similar hosts on this window or its parent frame
+	function findCustomSaver(w) {
+		try { return typeof w?.$tw?.customSaver?.save === 'function' ? w.$tw.customSaver : null; }
+		catch (e) { return null; } // parent frame from another origin
+	}
+	async function saveWithCustomSaver(html) {
+		const saver = findCustomSaver(window) || findCustomSaver(window.parent);
+		if (!saver) return 'pass';
+		return new Promise((resolve, reject) => saver.save(html, 'save', err => (err ? reject(err) : resolve('ok'))));
+	}
+
+	// Saving into the wiki's own file (File System Access API: Chrome, Edge, Opera desktop).
+	// For a wiki opened straight from disk. The first Save shows an *Open dialog*: choose this
 	// wiki's own file. Later saves write straight into it. The choice is remembered per page
 	// address in IndexedDB, so after a browser restart the browser only asks once to allow
-	// editing the file again.
+	// editing the file again. Whichever file is chosen is overwritten: choosing the right one is up to the user.
 	let saveFileHandle = null;
 	const SAVE_FILE_KEY = location.href.split('#')[0];
 	const canSaveToFile = () => location.protocol === 'file:' && typeof window.showOpenFilePicker === 'function';
@@ -484,36 +511,59 @@ Link your main notes here
 		}).catch(() => {}); // no IndexedDB (private window...): the dialog just asks again
 	}
 
-	// Write permission for the chosen file. The browser may refuse to ask when the Save click
-	// is too long ago (time spent in the dialog): then one more click on Save does it.
-	async function allowWriting(handle) {
-		try { return await handle.requestPermission({ mode: 'readwrite' }) === 'granted'; }
-		catch (e) {
-			alert(t('saveClickAgain'));
-			throw new DOMException('Needs a new click', 'AbortError');
-		}
+	// Write permission for the chosen file: 'granted', 'denied', or 'click' when the browser
+	// won't ask because the Save click is too long ago (time spent in the dialog)
+	async function writePermission(handle) {
+		try { return await handle.requestPermission({ mode: 'readwrite' }) === 'granted' ? 'granted' : 'denied'; }
+		catch (e) { return 'click'; }
 	}
 
-	function saveToFile(html, done) {
-		if (!canSaveToFile()) return false;
-		(async () => {
-			let handle = saveFileHandle;
-			if (handle && !(await allowWriting(handle))) handle = null;
-			if (!handle) {
+	async function saveWithFSA(html) {
+		if (!canSaveToFile()) return 'pass';
+		let handle = saveFileHandle;
+		let permission = handle ? await writePermission(handle) : 'denied';
+		if (permission === 'denied') {
+			try {
 				[handle] = await window.showOpenFilePicker({ id: 'diffly-wiki',
 					types: [{ description: 'HTML', accept: { 'text/html': ['.html', '.htm'] } }] });
-				saveFileHandle = handle;
-				fileHandles('readwrite').then(store => store.put(handle, SAVE_FILE_KEY)).catch(() => {});
+			} catch (e) {
+				if (e.name === 'AbortError') return 'stop'; // dialog closed
+				throw e;
 			}
-			if (!(await allowWriting(handle))) throw new DOMException('Not allowed', 'AbortError');
+			saveFileHandle = handle;
+			fileHandles('readwrite').then(store => store.put(handle, SAVE_FILE_KEY)).catch(() => {});
+			permission = await writePermission(handle);
+		}
+		if (permission === 'click') alert(t('saveClickAgain')); // the next click on Save finishes it
+		if (permission !== 'granted') return 'stop';
+		try {
 			const file = await handle.createWritable();
 			await file.write(html);
 			await file.close();
-		})().then(() => done(), err => {
-			if (err?.name !== 'AbortError') saveFileHandle = null; // moved or deleted file: ask again next time
-			done(err);
-		});
-		return true;
+		} catch (e) {
+			saveFileHandle = null; // moved or deleted file: ask again next time
+			throw e;
+		}
+		return 'ok';
+	}
+
+	// Saving by HTTP PUT (TiddlyStow v2, WebDAV servers, scripts/serve.py), like TiddlyWiki's
+	// PUT saver: if the page's own address answers OPTIONS with a "dav" header, Save sends
+	// the page there with PUT. Checked on the first Save, then remembered.
+	let webdavUrl; // undefined: not checked yet; null: no WebDAV here
+	async function saveWithWebDAV(html) {
+		if (!/^https?:$/.test(location.protocol)) return 'pass';
+		if (webdavUrl === undefined) {
+			const url = location.href.split('#')[0];
+			try {
+				const r = await fetch(url, { method: 'OPTIONS' });
+				webdavUrl = r.ok && r.headers.has('dav') ? url : null;
+			} catch (e) { webdavUrl = null; } // no server that answers: downloads as usual
+		}
+		if (!webdavUrl) return 'pass';
+		const r = await fetch(webdavUrl, { method: 'PUT', headers: { 'Content-Type': 'text/html;charset=UTF-8' }, body: html });
+		if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+		return 'ok';
 	}
 
 	// "Saved successfully" toast for 5 s. Each save restarts the timer, so repeated
@@ -1002,10 +1052,10 @@ Link your main notes here
 	// version.title (and no version.major, which would mean TiddlyWiki Classic), then
 	// drives it through TiddlyWiki 5 globals. This minimal $tw answers exactly the calls
 	// it makes: info for the toolbar, isDirty/saveWiki, new note from shared text,
-	// file import, links.
+	// file import, links. See also: window.twi?
 	// TiddlyStow v1 (web page that opens a local wiki file) sets $tw.customSaver first and
 	// then writes the wiki into its own window, so $tw may already exist: it is extended,
-	// not replaced. TiddlyStow v2 serves the file from a URL and saves it on HTTP PUT.
+	// not replaced. Saving itself is in the SAVING section (Tiddloid, custom saver, PUT).
 	{
 		window.version = { title: wikiTitle() };
 		// Palette lookup: page-background colours Tiddloid's toolbar like the page
@@ -1019,9 +1069,7 @@ Link your main notes here
 		};
 		const indexNote = () => db.find(n => n.id === INDEX_ID);
 		// Rendered note text without markup; DOMParser runs no scripts or inline handlers
-		const plainText = md => new DOMParser()
-			.parseFromString(parseMarkdown(md).replace(/<br>|<\/(h1|h2|pre|li|p|div)>/g, ' $&'), 'text/html')
-			.body.textContent.replace(/\s+/g, ' ').trim();
+		const plainText = md => new DOMParser().parseFromString(parseMarkdown(md).replace(/<br>|<\/(h1|h2|pre|li|p|div)>/g, ' $&'), 'text/html').body.textContent.replace(/\s+/g, ' ').trim();
 		const parseFields = text => {
 			const fields = {};
 			String(text || '').split('\n').forEach(line => {
@@ -1036,21 +1084,6 @@ Link your main notes here
 			else if (e.type === 'tm-import-tiddlers') importTiddlers(JSON.parse(e.param), { quiet: true });
 		};
 		const BINARY_TYPE = /^(image\/(?!svg)|audio\/|video\/|application\/(pdf|octet-stream|zip))/;
-		// TiddlyWiki's "custom saver" hook (TiddlyStow and similar hosts):
-		// $tw.customSaver.save(text, method, callback) on this window or its parent frame
-		const findCustomSaver = w => {
-			try { return typeof w?.$tw?.customSaver?.save === 'function' ? w.$tw.customSaver : null; }
-			catch (e) { return null; } // parent frame from another origin
-		};
-		// TiddlyWiki's PUT saver (TiddlyStow v2, WebDAV servers): if the page's own URL
-		// answers OPTIONS with a "dav" header, saving is a PUT of the page to that URL
-		let putUrl = null;
-		if (/^https?:$/.test(location.protocol)) {
-			const url = location.href.split('#')[0];
-			fetch(url, { method: 'OPTIONS' })
-				.then(r => { if (r.ok && r.headers.has('dav')) putUrl = url; })
-				.catch(() => {}); // no such server: Save keeps downloading
-		}
 		window.$tw = Object.assign(window.$tw || {}, {
 			rootWidget: {},
 			wiki: {
@@ -1076,34 +1109,6 @@ Link your main notes here
 			config: { contentTypeInfo: {} },
 			Wiki: { tiddlerDeserializerModules: {} },
 			saverHandler: { isDirty: () => hasUnsavedChanges(), saveWiki: () => downloadSelf() },
-			// Page -> app: Tiddloid injects a "twi" bridge that saves the opened file in place
-			// and shows a "save as" dialog for other files (it can't handle blob downloads).
-			// TiddlyStow v1 writes the file through its custom saver and reports via callback;
-			// TiddlyStow v2 (or a WebDAV server) gets an HTTP PUT.
-			// Used by downloadSelf()/downloadText(); true = handled here, done(err) when finished.
-			diffly: {
-				saveWiki(html, done) {
-					if (typeof window.twi?.saveWiki === 'function') {
-						window.twi.saveWiki(html);
-						done();
-						return true;
-					}
-					const saver = findCustomSaver(window) || findCustomSaver(window.parent);
-					if (saver) {
-						saver.save(html, 'save', err => done(err));
-						return true;
-					}
-					if (!putUrl) return false;
-					fetch(putUrl, { method: 'PUT', headers: { 'Content-Type': 'text/html;charset=UTF-8' }, body: html })
-						.then(r => done(r.ok ? null : new Error(`${r.status} ${r.statusText}`)), done);
-					return true;
-				},
-				saveDownload(text, filename) {
-					if (typeof window.twi?.saveDownload !== 'function') return false;
-					window.twi.saveDownload(text, filename);
-					return true;
-				},
-			},
 			Story: class { navigateTiddler(title) { navigateTo(String(title)); } },
 		});
 	}

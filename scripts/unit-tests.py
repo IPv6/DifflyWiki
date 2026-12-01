@@ -144,9 +144,10 @@ def run_firefox(url, tmp):
     return json.loads(found[0])
 
 class Server:
-    """Serves a folder like a WebDAV / TiddlyStow v2 host: OPTIONS answers "dav", PUT writes the file."""
-    def __init__(self, folder):
-        self.puts = []
+    """Serves a folder like a WebDAV / TiddlyStow v2 host: OPTIONS answers "dav", PUT writes the file.
+    dav=False: a plain web server (no "dav" header); put_status: the answer to PUT."""
+    def __init__(self, folder, dav=True, put_status=200):
+        self.puts, self.options = [], 0
         server = self
         class Handler(http.server.SimpleHTTPRequestHandler):
             def __init__(s, *a, **k):
@@ -154,15 +155,18 @@ class Server:
             def log_message(s, *a):
                 pass
             def do_OPTIONS(s):
+                server.options += 1
                 s.send_response(200)
-                s.send_header('dav', '0')
+                if dav:
+                    s.send_header('dav', '0')
                 s.send_header('Content-Length', '0')
                 s.end_headers()
             def do_PUT(s):
                 body = s.rfile.read(int(s.headers['Content-Length'])).decode('utf-8')
                 server.puts.append(body)
-                (folder / s.path.lstrip('/')).write_text(body, encoding='utf-8', newline='\n')
-                s.send_response(200)
+                if put_status == 200:
+                    (folder / s.path.lstrip('/')).write_text(body, encoding='utf-8', newline='\n')
+                s.send_response(put_status)
                 s.send_header('Content-Length', '0')
                 s.end_headers()
         self.httpd = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
@@ -339,15 +343,15 @@ await check('delete: removes the note, opens the index note for reading', () => 
   return !note(aId) && currentId === INDEX_ID && !isEditing || { currentId, isEditing };
 });
 
-await check('save: plain download, then saved and the toast shows', () => {
+await check('save: plain download, then saved and the toast shows', async () => {
   const picker = window.showOpenFilePicker; window.showOpenFilePicker = undefined;  // as in Firefox, Safari
-  downloads = []; createNewNote('save me'); downloadSelf();
+  downloads = []; createNewNote('save me'); await downloadSelf();
   window.showOpenFilePicker = picker;
   return downloads.length === 1 && !hasUnsavedChanges() && !document.getElementById('save-toast').hidden || { downloads, dirty: hasUnsavedChanges() };
 });
-await check('save: Tiddloid twi bridge receives the page', () => {
+await check('save: Tiddloid twi bridge receives the page', async () => {
   let got = null; window.twi = { saveWiki: h => { got = h; } };
-  createNewNote('twi'); downloadSelf(); delete window.twi;
+  createNewNote('twi'); await downloadSelf(); delete window.twi;
   return got === buildExportHtml() && !hasUnsavedChanges() && downloads.length === 1 || 'twi not used';
 });
 await check('save: TiddlyStow v1 customSaver, success and failure', async () => {
@@ -424,6 +428,14 @@ data.downloads = downloads.length;
 data.dirty = hasUnsavedChanges();
 '''
 
+WEBDAV_SUITE = r'''
+for (const step of ['first', 'second']) {
+  createNewNote(step); downloads = []; lastAlert = null;
+  await downloadSelf();
+  data[step] = { downloads: downloads.length, dirty: hasUnsavedChanges(), alert: lastAlert };
+}
+'''
+
 VIEW_SUITE = r'''
 data.titles = db.map(n => n.title);
 data.exported = buildExportHtml();
@@ -496,6 +508,24 @@ class BrowserTests:
         self.assertEqual(len(server.puts), 1, 'expected one PUT')
         self.assertEqual(server.puts[0], d['expected'])
         self.assertEqual((d['downloads'], d['dirty']), (0, False))
+
+    def test_webdav_passes_without_dav_and_reports_a_failed_put(self):
+        for dav, status in ((False, 200), (True, 500)):
+            with self.subTest(dav=dav, put_status=status):
+                server = Server(self.tmp, dav=dav, put_status=status)
+                try:
+                    (self.tmp / 'dav.html').write_text(make_page(SRC, WEBDAV_SUITE), encoding='utf-8', newline='\n')
+                    d = self.browse(f'http://127.0.0.1:{server.port}/dav.html', str(self.tmp))['data']
+                finally:
+                    server.close()
+                self.assertEqual(server.options, 1, 'WebDAV is checked once, on the first Save')
+                for step in ('first', 'second'):
+                    if dav:  # failed PUT: error shown, no download, still unsaved
+                        self.assertEqual((d[step]['downloads'], d[step]['dirty']), (0, True))
+                        self.assertIn('500', d[step]['alert'] or '')
+                    else:    # no WebDAV: passes on to a download
+                        self.assertEqual(d[step], {'downloads': 1, 'dirty': False, 'alert': None})
+                self.assertEqual(len(server.puts), 2 if dav else 0)
 
 
 @unittest.skipUnless(CHROME, 'Chrome/Chromium not found')
