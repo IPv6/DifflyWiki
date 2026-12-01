@@ -9,7 +9,7 @@ A tiny, git-diff-friendly single-file wiki - an empty wiki is less then 60 KB.
   * Saving preserves note formatting and keeps notes sorted alphabetically (A-Z by title, then by id)
 * Single, self-contained HTML file in vanilla JS with no external imports
 * Bare-bones functionality: notes (title, content, update date), recent notes, visit history, search (title and content), tag filter
-* Bare-bones tag support: tags are auto-discovered from note content
+* Bare-bones tag support: tags are auto-discovered from notes content
 * Basic import/export in TiddlyWiki 5 JSON format
 * Very slim - the HTML file is basically just your wiki content plus a minimum of vanilla JS
 
@@ -29,8 +29,8 @@ A tiny, git-diff-friendly single-file wiki - an empty wiki is less then 60 KB.
 Save writes the wiki back into its own file when it can, and downloads a copy otherwise:
 * Chrome, Edge, Opera (desktop), wiki opened from disk: the first Save shows an Open dialog; choose the wiki file itself, and later saves go straight into it. After a browser restart, the browser asks once to allow editing the file again
 * Otherwise - for example Firefox or Safari opening the file directly - Save downloads a copy
-* Also works with [TiddlyStow](https://btheado.github.io/tiddlystow/v2), [Tiddloid](https://github.com/donmor/Tiddloid) and WebDAV servers (see below)
-* Small helper for any browser: run [scripts/serve.py](scripts/serve.py) (Python 3, no dependencies) on the wiki's folder and open the wiki through it; Save then writes into the file, optionally keeping backups. See its header for usage
+* Also works with [TiddlyStow](https://btheado.github.io/tiddlystow/v2), [Tiddloid](https://github.com/donmor/Tiddloid) and WebDAV servers
+* Small helper for any browser: run [scripts/serve.py](scripts/serve.py) (Python 3, no dependencies, starts localhost WebDAV) on the wiki's folder and open the wiki through it; Save then writes into the file, optionally keeping backups. See its header for usage
 
 ## More details
 
@@ -41,17 +41,16 @@ Save writes the wiki back into its own file when it can, and downloads a copy ot
 * Tags: filter the note list by tags (always sorted A-Z); the selected filter is saved in the file
 * Tags: tag-like words inside code and links are not counted as tags
 * Index note: the note with the fixed id `.index`; it opens at start (unless the page address ends with `#id=...` of an existing note, which then opens instead) and is recreated if missing
-* Internals: unlike TiddlyWiki 5 and FeatherWiki (which store content as a JSON string), DifflyWiki uses an XML vault inside XHTML file
+* Internals: unlike FeatherWiki and TiddlyWiki 5 (which store content as a JSON string), DifflyWiki uses an XML vault inside XHTML file
   * The wiki HTML file is also well-formed XML (XHTML-style), and saving keeps it that way
   * Note content is wrapped in CDATA when saved, so file source stays readable (no escaped entities)
   * In some ways it resembles TiddlyWiki Classic, with improvements
 * Internals: all UI strings are collected in one table (`<script id="wiki-i18n">` in the head) for easy localization
 * Internals: the page style (including icons) is in `<style id="wiki-theme">` in the head for theming
-* Internals: everything that talks to the outside of the page (the TiddlyWiki 5 compatibility layer for Tiddloid and TiddlyStow, and all ways of saving) is in its own `<script id="wiki-hooks">` at the end of the page
 * Works with [TiddlyStow v1](https://btheado.github.io/tiddlystow/) and [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2)
   * Tested with v1: in-place save (open the wiki file there; Save writes straight back into that file)
   * v1 requires a browser with the File System Access API, e.g. Chrome, Edge
-  * Tested with v2: in-place save. Save sends an HTTP PUT to the wiki's own URL, like TiddlyWiki's PUT saver (so WebDAV servers work too)
+  * Tested with v2: in-place save. Save sends an HTTP PUT to the wiki's own URL, like TiddlyWiki's PUT saver (same as WebDAV servers)
 * Works in [Tiddloid](https://github.com/donmor/Tiddloid) (Android)
   * Tested with v2.5.4: in-place save, exit warning, share-to-wiki
   * Reports the Index note's title and content as the wiki name and description
