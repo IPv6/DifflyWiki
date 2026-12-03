@@ -1,6 +1,6 @@
 # DifflyWiki
 
-A tiny, git-diff-friendly single-file wiki - an empty wiki is less then 60 KB.
+A tiny, git-diff-friendly single-file wiki - an empty wiki is less than 50 KB.
 
 ## Why
 
@@ -47,6 +47,7 @@ Save writes the wiki back into its own file when it can, and downloads a copy ot
   * In some ways it resembles TiddlyWiki Classic, with improvements
 * Internals: all UI strings are collected in one table (`<script id="wiki-i18n">` in the head) for easy localization
 * Internals: the page style (including icons) is in `<style id="wiki-theme">` in the head for theming
+* Internals: how the file works and why is described in [docs/internals.md](docs/internals.md)
 * Works with [TiddlyStow v1](https://btheado.github.io/tiddlystow/) and [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2)
   * Tested with v1: in-place save (open the wiki file there; Save writes straight back into that file)
   * v1 requires a browser with the File System Access API, e.g. Chrome, Edge
