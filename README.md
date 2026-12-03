@@ -41,13 +41,6 @@ Save writes the wiki back into its own file when it can, and downloads a copy ot
 * Tags: filter the note list by tags (always sorted A-Z); the selected filter is saved in the file
 * Tags: tag-like words inside code and links are not counted as tags
 * Index note: the note with the fixed id `.index`; it opens at start (unless the page address ends with `#id=...` of an existing note, which then opens instead) and is recreated if missing
-* Internals: unlike FeatherWiki and TiddlyWiki 5 (which store content as a JSON string), DifflyWiki uses an XML vault inside XHTML file
-  * The wiki HTML file is also well-formed XML (XHTML-style), and saving keeps it that way, so XML tools can read and edit notes: see [docs/xml-cli.md](docs/xml-cli.md)
-  * Note content is wrapped in CDATA when saved, so file source stays readable (no escaped entities)
-  * In some ways it resembles TiddlyWiki Classic, with improvements
-* Themes and translations: the page style and the UI strings are separate sections, easy to edit or swap between wikis: see [docs/customisation.md](docs/customisation.md)
-* Internals: how the file works and why is described in [docs/internals.md](docs/internals.md)
-* Tests: [scripts/unit-tests.py](scripts/unit-tests.py) checks the main features in headless Chrome and Firefox: see [docs/tests.md](docs/tests.md)
 * Works with [TiddlyStow v1](https://btheado.github.io/tiddlystow/) and [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2)
   * Tested with v1: in-place save (open the wiki file there; Save writes straight back into that file)
   * v1 requires a browser with the File System Access API, e.g. Chrome, Edge
@@ -55,6 +48,12 @@ Save writes the wiki back into its own file when it can, and downloads a copy ot
 * Works in [Tiddloid](https://github.com/donmor/Tiddloid) (Android)
   * Tested with v2.5.4: in-place save, exit warning, share-to-wiki
   * Reports the Index note's title and content as the wiki name and description
+* Internals: how the file works and why is described in [docs/internals.md](docs/internals.md)
+  * Unlike FeatherWiki and TiddlyWiki 5 (which store content as a JSON string), DifflyWiki uses an XML vault inside an XHTML file. In some ways, it resembles TiddlyWiki Classic, but with improvements
+  * Note content is wrapped in CDATA when saved, so file source stays readable (no escaped entities)
+  * The wiki HTML file is also well-formed XML (XHTML-style), and saving keeps it that way, so XML tools can read and edit notes: see [docs/xml-cli.md](docs/xml-cli.md)
+* Themes and translations: the page style and the UI strings are separate sections, easy to edit or swap between wikis: see [docs/customisation.md](docs/customisation.md)
+* Tests: [scripts/unit-tests.py](scripts/unit-tests.py) checks the main features in headless Chrome and Firefox: see [docs/tests.md](docs/tests.md)
 
 ## Moving notes from an old TiddlyWiki
 

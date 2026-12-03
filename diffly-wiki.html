@@ -46,9 +46,9 @@ Link your main notes here
 <meta name="application-name" content="DifflyWiki" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <style id="wiki-theme">/*<![CDATA[*/
-	:root { --page: #f4f4f4; --card: #ffffff; --text: #333333; --title: #182955; --muted: #999999; --faint: #bbbbbb; --link: #5778d8; --rule: #cccccc; --tab: #e4e4e4; --focus: #5778d8; --side-col: 300px; }
+	:root { --page: #f4f4f4; --card: #fff; --text: #333; --title: #182955; --muted: #999; --faint: #bbb; --link: #5778d8; --rule: #ccc; --tab: #e4e4e4; --focus: #5778d8; --side-col: 300px; }
 	* { box-sizing: border-box; margin: 0; padding: 0; }
-	body { display: flex; align-items: flex-start; min-height: 100vh; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 15px; line-height: 1.5; background: var(--page); color: var(--text); }
+	body { display: flex; align-items: flex-start; min-height: 100vh; font-family: system-ui, sans-serif; font-size: 15px; line-height: 1.5; background: var(--page); color: var(--text); }
 	button { font: inherit; }
 	#main { flex: 1; min-width: 0; padding: 40px 28px 40px 42px; }
 	.note { background: var(--card); border-radius: 2px; padding: 42px 56px 48px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18); }
@@ -238,7 +238,7 @@ Link your main notes here
 			<input type="text" name="dateFormat" data-l10n-placeholder="dateFormatHint" /></label>
 		<div class="hint" data-l10n="formatHelp">·</div>
 		<div class="io">
-			<button type="button" class="btn" data-l10n="importJson" onclick="document.getElementById('import-file').click()">·</button>
+			<button type="button" class="btn" data-l10n="importJson" onclick="$get('import-file').click()">·</button>
 			<button type="button" class="btn" data-l10n="exportJson" onclick="exportJson()">·</button>
 		</div>
 	</form>
@@ -250,6 +250,7 @@ Link your main notes here
 </aside>
 
 <script>//<![CDATA[
+	const $get = id => document.getElementById(id);
 	// t('confirmDelete', { title: 'X' }) -> 'Delete note "X"?'
 	const t = (key, vars = {}) =>
 		(STRINGS[key] ?? key).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
@@ -337,10 +338,11 @@ Link your main notes here
 		return { notes, settings };
 	}
 
+	const XML_INVALID = /[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g; // not representable in XML 1.0
 	// Note content in CDATA; "]]"+">", "</"+"script", "<!"+"--", "</vault" are split
 	function cdata(s) {
 		s = String(s)
-			.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, '') // not representable in XML 1.0
+			.replace(XML_INVALID, '')
 			.replace(/\r\n?/g, '\n')
 			.replace(/]]\x3E/g, ']]]]\x3E<![CDATA[\x3E')
 			.replace(/<(?=\/script|!--|\/vault)/gi, '<]]\x3E<![CDATA[');
@@ -349,7 +351,7 @@ Link your main notes here
 
 	function xmlEscape(s, attr) {
 		s = String(s)
-			.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, '') // not representable in XML 1.0
+			.replace(XML_INVALID, '')
 			.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 			.replace(/\r/g, '&#13;'); // the XML parser would otherwise fold \r into \n
 		return attr ? s.replace(/"/g, '&quot;').replace(/\n/g, '&#10;').replace(/\t/g, '&#9;') : s;
@@ -412,7 +414,7 @@ Link your main notes here
 	const SAVED_TOAST_MS = 5000;
 	let savedToastTimer = null;
 	function showSavedToast() {
-		const toast = document.getElementById('save-toast');
+		const toast = $get('save-toast');
 		toast.hidden = false;
 		placeSavedToast();
 		clearTimeout(savedToastTimer);
@@ -421,12 +423,12 @@ Link your main notes here
 
 	function hideSavedToast() {
 		clearTimeout(savedToastTimer);
-		document.getElementById('save-toast').hidden = true;
+		$get('save-toast').hidden = true;
 	}
 
 	// Keep the toast on screen when a phone is pinch-zoomed
 	function placeSavedToast() {
-		const toast = document.getElementById('save-toast'), vv = window.visualViewport;
+		const toast = $get('save-toast'), vv = window.visualViewport;
 		if (toast.hidden || !vv) return;
 		toast.style.top = vv.offsetTop + 'px';
 		toast.style.left = vv.offsetLeft + 'px';
@@ -484,7 +486,7 @@ Link your main notes here
 	}
 
 	// === CORE STATE ===
-	let { notes: db, settings } = loadVault(document.getElementById(VAULT_ID));
+	let { notes: db, settings } = loadVault($get(VAULT_ID));
 
 	// Unsaved changes: (id, updated) pairs and settings vs. the last load or save
 	const changeSignature = () => db.map(n => n.id + '\u0000' + n.updated).sort().join('\n') + '\n' + JSON.stringify(settings);
@@ -540,13 +542,13 @@ Link your main notes here
 	// Recently opened note ids, newest first (this session only)
 	let visits = [];
 
-	const listEl = document.getElementById('note-list');
-	const tagCloudEl = document.getElementById('tag-cloud');
-	const titleEl = document.getElementById('title-input');
-	const editorEl = document.getElementById('editor');
-	const viewerEl = document.getElementById('viewer');
-	const subEl = document.getElementById('note-sub');
-	const exportBtn = document.getElementById('export-btn');
+	const listEl = $get('note-list');
+	const tagCloudEl = $get('tag-cloud');
+	const titleEl = $get('title-input');
+	const editorEl = $get('editor');
+	const viewerEl = $get('viewer');
+	const subEl = $get('note-sub');
+	const exportBtn = $get('export-btn');
 
 	const CODE_BLOCK_RE = /^```[^\n]*\n([\s\S]*?)^```[ \t]*$/gm; // ```lang ... ``` on their own lines
 	const INLINE_CODE_RE = /`([^`\n]+)`/g;
@@ -602,7 +604,7 @@ Link your main notes here
 		subEl.textContent = formatUpdated(note.updated);
 		viewerEl.innerHTML = parseMarkdown(note.content);
 		// The index note can't be deleted or closed
-		for (const btn of ['delete-btn', 'close-btn']) document.getElementById(btn).hidden = id === INDEX_ID;
+		for (const btn of ['delete-btn', 'close-btn']) $get(btn).hidden = id === INDEX_ID;
 		renderList();
 		window.scrollTo(0, 0);
 	}
@@ -624,7 +626,7 @@ Link your main notes here
 	}
 
 	function renderList() {
-		const search = document.getElementById('search').value.toLowerCase();
+		const search = $get('search').value.toLowerCase();
 		listEl.innerHTML = "";
 		
 		const tags = allTags();
@@ -683,12 +685,12 @@ Link your main notes here
 		return [...db].sort((a, b) => order(a, b) || cmp(a.id, b.id));
 	}
 
-	const settingsForm = () => document.getElementById('settings-panel');
+	const settingsForm = () => $get('settings-panel');
 
 	function toggleSettings() {
 		const panel = settingsForm();
 		panel.hidden = !panel.hidden;
-		document.getElementById('settings-btn').classList.toggle('on', !panel.hidden);
+		$get('settings-btn').classList.toggle('on', !panel.hidden);
 	}
 
 	function fillSettingsForm() {
@@ -712,13 +714,13 @@ Link your main notes here
 	}
 
 	function applySettings() {
-		const search = document.getElementById('search');
+		const search = $get('search');
 		search.hidden = settings.showSearch !== 'true';
 		if (search.hidden) search.value = '';          // no invisible filtering
 		tagCloudEl.hidden = settings.showTags !== 'true';
 		if (tagCloudEl.hidden) { selectedTags.clear(); keepTagFilter(); } // no invisible filtering
 		const card = document.querySelector('.note');
-		const visitsEl = document.getElementById('visits');
+		const visitsEl = $get('visits');
 		card.parentNode.insertBefore(visitsEl, settings.visitsPlace === 'above' ? card : card.nextSibling);
 		visitsEl.classList.toggle('above', settings.visitsPlace === 'above');
 		visits = visits.slice(0, +settings.visitsCap);
@@ -741,7 +743,7 @@ Link your main notes here
 	}
 
 	function renderVisits() {
-		const el = document.getElementById('visits');
+		const el = $get('visits');
 		el.textContent = '';
 		const shown = visits.filter(id => id !== currentId).map(id => db.find(n => n.id === id)).filter(Boolean);
 		if (!shown.length) {
@@ -797,7 +799,7 @@ Link your main notes here
 		isEditing = !isEditing;
 		editorEl.style.display = isEditing ? 'block' : 'none';
 		viewerEl.style.display = isEditing ? 'none' : 'block';
-		const editBtn = document.getElementById('edit-btn');
+		const editBtn = $get('edit-btn');
 		editBtn.classList.toggle('editing', isEditing);
 		editBtn.title = t(isEditing ? 'done' : 'edit');
 		titleEl.readOnly = !isEditing;
