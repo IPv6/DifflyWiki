@@ -149,7 +149,6 @@ Link your main notes here
 		lang: 'en',
 		footer: '© 2026 <a href="https://github.com/IPv6/DifflyWiki" target="_blank" rel="noopener">DifflyWiki</a>. MIT License', // HTML
 		titlePlaceholder: 'Title',
-		editorPlaceholder: 'Write markdown, #tags, and [[WikiLinks]]...',
 		searchPlaceholder: 'Search',
 		edit: 'Edit',
 		done: 'Done',
@@ -167,10 +166,10 @@ Link your main notes here
 		pageTitle: '{note} - {wiki}', // browser tab: the open note's title, then the wiki's own <title>
 		stats: 'Stats · Notes: {notes} · Tags: {tags} · Last edited: {date}', // in place of visits when there are none; " · " splits parts
 		newNoteTitle: '{YYYY}-{MM}-{DD} Untitled', // default for the "New note title" setting
-		newNoteContent: 'Start writing...\n{date} #draft', // {date}: now, shown like the date under a title
-		linkNoteContent: 'Start writing...\n{date} #draft\nCreated via WikiLink {title}',
+		newNoteContent: '... #draft\n\n{date}', // {date}: now, shown like the date under a title
+		linkNoteContent: '... #draft for `{title}`\n\n{date}',
 		indexTitle: 'Index',
-		indexContent: '# Start page of this wiki\nLink your main notes here',
+		indexContent: '# Start of the wiki\nLink main notes here',
 		settings: 'Settings',
 		sortBy: 'Sort notes by',
 		sortTitleAZ: 'Title, A-Z',
@@ -214,7 +213,7 @@ Link your main notes here
 			</div>
 		</div>
 		<div class="note-sub" id="note-sub">·</div>
-		<textarea id="editor" data-l10n-placeholder="editorPlaceholder" oninput="saveCurrentNote()">·</textarea>
+		<textarea id="editor" oninput="saveCurrentNote()">·</textarea>
 		<div id="viewer">·</div>
 	</div>
 	<div class="visits" id="visits">·</div>
