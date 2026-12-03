@@ -22,7 +22,7 @@ A tiny, git-diff-friendly single-file wiki - an empty wiki is less than 50 KB.
 
 ## Getting started
 
-* Download the [empty wiki](diffly-wiki.html) file and open it in any browser, or work with it from the command line using XML tools like xmlstarlet
+* Download the [empty wiki](diffly-wiki.html) file and open it in any browser, or work with it from the command line using XML tools like xmlstarlet ([docs/xml-cli.md](docs/xml-cli.md))
 
 ## Saving
 
@@ -42,12 +42,12 @@ Save writes the wiki back into its own file when it can, and downloads a copy ot
 * Tags: tag-like words inside code and links are not counted as tags
 * Index note: the note with the fixed id `.index`; it opens at start (unless the page address ends with `#id=...` of an existing note, which then opens instead) and is recreated if missing
 * Internals: unlike FeatherWiki and TiddlyWiki 5 (which store content as a JSON string), DifflyWiki uses an XML vault inside XHTML file
-  * The wiki HTML file is also well-formed XML (XHTML-style), and saving keeps it that way
+  * The wiki HTML file is also well-formed XML (XHTML-style), and saving keeps it that way, so XML tools can read and edit notes: see [docs/xml-cli.md](docs/xml-cli.md)
   * Note content is wrapped in CDATA when saved, so file source stays readable (no escaped entities)
   * In some ways it resembles TiddlyWiki Classic, with improvements
-* Internals: all UI strings are collected in one table (`<script id="wiki-i18n">` in the head) for easy localization
-* Internals: the page style (including icons) is in `<style id="wiki-theme">` in the head for theming
+* Themes and translations: the page style and the UI strings are separate sections, easy to edit or swap between wikis: see [docs/customisation.md](docs/customisation.md)
 * Internals: how the file works and why is described in [docs/internals.md](docs/internals.md)
+* Tests: [scripts/unit-tests.py](scripts/unit-tests.py) checks the main features in headless Chrome and Firefox: see [docs/tests.md](docs/tests.md)
 * Works with [TiddlyStow v1](https://btheado.github.io/tiddlystow/) and [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2)
   * Tested with v1: in-place save (open the wiki file there; Save writes straight back into that file)
   * v1 requires a browser with the File System Access API, e.g. Chrome, Edge
@@ -56,65 +56,12 @@ Save writes the wiki back into its own file when it can, and downloads a copy ot
   * Tested with v2.5.4: in-place save, exit warning, share-to-wiki
   * Reports the Index note's title and content as the wiki name and description
 
----
-
-## Side benefits of XML
-
-The wiki file is also well-formed XML, which makes editing from the command line possible: popular XML tools can read and change notes directly, without a browser.
-For example, a script or service can write periodic summaries straight into diffly-wiki.html, out of the box.
-
-```
-# xmllint: read only; comes with macOS and most Linux distros
-# list titles / print one note
-xmllint --xpath '//note/title/text()' diffly-wiki.html
-xmllint --xpath 'string(//note[title="Index"]/content)' diffly-wiki.html
-
-# xmlstarlet: read and edit
-# -L edits the file in place, -O skips the <?xml?> line, -P keeps the file's layout
-xmlstarlet sel -t -m '//note' -v 'title' -n diffly-wiki.html
-xmlstarlet ed -L -O -P -d '//note[title="Old note"]' diffly-wiki.html
-xmlstarlet ed -L -O -P -u '//note[title="Index"]/title' -v 'Home' diffly-wiki.html
-xmlstarlet ed -L -O -P -s '//vault' -t elem -n note \
-  -s '//vault/note[last()]' -t elem -n title -v 'From CLI' \
-  -s '//vault/note[last()]' -t elem -n content -v 'Some text #cli' diffly-wiki.html
-
-# yq (mikefarah/yq): read only, with JSON or YAML output; don't write with it (see below)
-# [...] | flatten: yq returns a single note as an object and several as a list
-yq -p xml -oy '[.html.head.script.vault.note] | flatten | .[].title' diffly-wiki.html
-yq -p xml -oy '[.html.head.script.vault.note] | flatten | .[] | select(.title == "Index") | .content' diffly-wiki.html
-yq -p xml -oj '[.html.head.script.vault.note] | flatten | map({"id": .["+@id"], "title": .title})' diffly-wiki.html
-```
-
-* A new note needs only `<title>` and `<content>`; a missing `id` or `updated` is filled in when the wiki is opened, and a missing title becomes "Untitled"
-* Order and layout don't matter: the next Save in the browser writes the file back in its usual sorted form
-* xmlstarlet: always pass `-P`. Without it the whole page is re-indented, and the indentation stays in the file after browser saves
-* xmlstarlet: a `&` in a `-v` value must be written as `&amp;`
-* yq: read-only. When writing XML, it drops the CDATA around the page's script and style, so the page stops working
-* Don't reformat the file with `xmllint --format` or `xmlstarlet fo`
-
-### Theme and strings sections
-
-The page style (`wiki-theme`) and the UI strings (`wiki-i18n`) are separate sections in the head, so they can be swapped from the command line, for example to apply a theme or a translation to an existing wiki.
-[scripts/sections.py](scripts/sections.py) (Python 3, no dependencies) extracts them and puts them back, refusing code that would break the page.
-Its header has usage examples, and also a command-line-only way (xmllint + sed) without those checks.
-
-A host page can set its own `window.STRINGS` before the wiki loads, and missing entries fall back to English.
-
 ## Moving notes from an old TiddlyWiki
 
 [scripts/tw2json.py](scripts/tw2json.py) (Python 3, no dependencies) extracts notes from a TiddlyWiki Classic or TiddlyWiki 5 HTML file into TiddlyWiki 5 JSON:
 
 ```
 python3 scripts/tw2json.py old-wiki.html
-```
-
-## Tests
-
-[scripts/unit-tests.py](scripts/unit-tests.py) (Python 3.8+, no dependencies) runs basic tests of the main features: it opens a temporary copy of the wiki in headless Chrome and Firefox and checks notes, Markdown, WikiLinks, tags, sorting, settings, saving (download, Tiddloid, TiddlyStow v1 and v2 / WebDAV), JSON import/export and byte-identical export. It also checks the file with xmllint and xmlstarlet and tests `tw2json.py`, `sections.py` and `serve.py`. Missing browsers and tools are listed at the start and their tests are skipped. Made on macOS, should work on Linux; on Windows it is untested, and Firefox's helper processes may stay running after the tests.
-
-```
-python3 scripts/unit-tests.py             # tests diffly-wiki.html next to the scripts folder
-python3 scripts/unit-tests.py -v my.html  # another wiki file, one line per test
 ```
 
 ## Inspired by

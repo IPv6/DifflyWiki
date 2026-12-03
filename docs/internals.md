@@ -35,7 +35,7 @@ The vault comes right after `<meta charset>`: the charset tag must stay within t
 
 ## The file is also XML
 
-So XML tools can read and edit it:
+So XML tools can read and edit it (commands and pitfalls: [xml-cli.md](xml-cli.md)):
 
 - empty tags are written `<meta ... />`. `outerHTML` drops the slash, so the exporter puts it back outside scripts and styles;
 - CSS and JavaScript are wrapped in `/*<![CDATA[*/ … /*]]>*/` and `//<![CDATA[ … //]]>`, which browsers read as comments. The JavaScript never contains the CDATA end marker itself (it writes `]]\x3E`);
@@ -47,6 +47,7 @@ So XML tools can read and edit it:
 - `EN_STRINGS` holds every UI string. `{name}` marks a value filled in at runtime.
 - A host page can set `window.STRINGS` before the wiki loads: its entries win, missing ones come from `EN_STRINGS`.
 - HTML elements carry `data-l10n`, `data-l10n-html`, `data-l10n-title` or `data-l10n-placeholder`. They're filled after the untouched copy is taken, so the file keeps only the keys.
+- Translating and theming: [customisation.md](customisation.md).
 
 ## Saving
 
@@ -87,4 +88,4 @@ Tiddloid opens TiddlyWiki files and drives them through TiddlyWiki 5 globals.
 
 ## Tests
 
-`python3 scripts/unit-tests.py -v` runs the main features in headless Chrome and Firefox, and checks the file with xmllint, xmlstarlet and the scripts in `scripts/`.
+See [tests.md](tests.md).
