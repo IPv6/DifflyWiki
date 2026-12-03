@@ -28,22 +28,7 @@ Before writing, replace checks that the new code can't break the page:
   - the whole file still parses as XML
 If a check fails, the file is left unchanged.
 
-Without Python, from the command line only (xmllint + sed; macOS sed shown, on Linux
-use "sed -i" without the ''):
-  # extract: sed drops the first and last line, which belong to the CDATA wrapper
-  xmllint --xpath 'string(//style[@id="wiki-theme"])' diffly-wiki.html | sed '1d;$d' > theme.css
-  xmllint --xpath 'string(//script[@id="wiki-i18n"])' diffly-wiki.html | sed '1d;$d' > strings.js
-
-  # replace: keeps the section's first and last line, swaps everything in between
-  sed -i '' -e '/^<style id="wiki-theme">/,/^\/\*\]\]>\*\/<\/style>$/{' -e '/^<style id="wiki-theme">/r theme.css' \
-    -e '/^<style id="wiki-theme">/b' -e '/^\/\*\]\]>\*\/<\/style>$/b' -e d -e '}' diffly-wiki.html
-  sed -i '' -e '/^<script id="wiki-i18n">/,/^\/\/\]\]><\/script>$/{' -e '/^<script id="wiki-i18n">/r strings.js' \
-    -e '/^<script id="wiki-i18n">/b' -e '/^\/\/\]\]><\/script>$/b' -e d -e '}' diffly-wiki.html
-
-Warning: this way has none of the checks above. Code containing "]]>", "</style",
-"</script" or "<!--" breaks the page or the XML, and nothing stops it. Keep a copy.
-Don't use xmlstarlet for these sections: it escapes <, > and & in what it prints and
-writes, even inside CDATA ("a > b" becomes "a &gt; b"), which breaks CSS and JavaScript.
+Without Python (xmllint + sed, no checks): see docs/customisation.md.
 """
 import re
 import sys
