@@ -1,4 +1,4 @@
-# Themes and translations
+# Themes, translations and options
 
 The page style and the UI strings are separate sections in the head of the wiki file:
 
@@ -18,6 +18,37 @@ Every interface string is in `EN_STRINGS`. `{name}` marks a value filled in at r
 The HTML itself holds no interface text, so translating `EN_STRINGS` translates the whole page.
 
 A host page (an app or a page that loads the wiki) can also set its own `window.STRINGS` before the wiki loads: its entries win, and missing ones fall back to English. Those strings are never written into the file.
+
+## Options
+
+Options are attributes of the `<vault>` element at the top of the file. Only values that differ from the default are written, so a wiki with default options has just `<vault version="1">`. A missing or invalid value is the default.
+
+| Option | Values | Default | Set in |
+|---|---|---|---|
+| `sort` | `title-AZ`, `title-ZA`, `date-RO`, `date-OR`, `id-AZ` | `date-RO` | Settings |
+| `showTags` | `true`, `false` | `true` | Settings |
+| `showSearch` | `true`, `false` | `true` | Settings |
+| `visitsCap` | 1 to 100 | `20` | Settings |
+| `visitsPlace` | `below`, `above` | `below` | Settings |
+| `newTitle` | title format with `{YYYY}` `{MM}` `{DD}` `{H}` `{M}` `{S}` | `{YYYY}-{MM}-{DD} Untitled` | Settings |
+| `dateFormat` | same placeholders; empty is the browser's format | empty | Settings |
+| `filterTags` | toggled tags, space-separated | empty | the tag list |
+| `locked` | `true`, `false` | `false` | the file only |
+
+### Locked: a read-only wiki
+
+With `locked="true"` the wiki is for reading only, for example as embedded or shipped documentation:
+
+* the +, settings and Save controls and the note's edit and delete icons are hidden
+* notes can't be created, edited, deleted or imported, and links to missing notes do nothing
+* reading works as usual: the note list, search, tags, links, visits and Close
+
+`locked` isn't in the Settings panel. Set or remove it in the file, by hand or from the command line:
+
+```
+xmlstarlet ed -L -O -P -i '//vault' -t attr -n locked -v true diffly-wiki.html   # lock
+xmlstarlet ed -L -O -P -d '//vault/@locked' diffly-wiki.html                     # unlock
+```
 
 ## Swapping sections from the command line
 

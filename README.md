@@ -52,7 +52,7 @@ Save writes the wiki back into its own file when it can, and downloads a copy ot
   * Unlike FeatherWiki and TiddlyWiki 5 (which store content as a JSON string), DifflyWiki uses an XML vault inside an XHTML file. In some ways, it resembles TiddlyWiki Classic, but with improvements
   * Note content is wrapped in CDATA when saved, so file source stays readable (no escaped entities)
   * The wiki HTML file is also well-formed XML (XHTML-style), and saving keeps it that way, so XML tools can read and edit notes: see [docs/xml-cli.md](docs/xml-cli.md)
-* Themes and translations: the page style and the UI strings are separate sections, easy to edit or swap between wikis: see [docs/customisation.md](docs/customisation.md)
+* Themes, translations and options: the page style and the UI strings are separate sections, easy to edit or swap between wikis; options include a read-only (locked) mode for embedded documentation: see [docs/customisation.md](docs/customisation.md)
 * Tests: [scripts/unit-tests.py](scripts/unit-tests.py) checks the main features in headless Chrome and Firefox: see [docs/tests.md](docs/tests.md)
 
 ## Moving notes from an old TiddlyWiki

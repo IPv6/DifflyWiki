@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8" />
 <script id="diffly-vault" type="application/xml">
-<vault version="1" sort="date-RO" showTags="true" showSearch="true" visitsCap="20" visitsPlace="below" newTitle="{YYYY}-{MM}-{DD} Untitled" dateFormat="" filterTags="">
+<vault version="1">
 
 <note id="description" updated="2026-11-25T09:00:00Z">
 <title>Description</title>
@@ -107,6 +107,7 @@ Link main notes here
 	#settings-btn::before { width: 25.6px; height: 25.6px; }
 	.page-icons .icon-btn.on::before { color: #555; }
 	[hidden] { display: none !important; }
+	.locked .page-controls, .locked #settings-panel, .locked #edit-btn, .locked #delete-btn { display: none !important; }
 	.settings { display: grid; gap: 8px; margin: 0 0 14px; padding: 10px 12px; font-size: 0.85em; background: #fff; border: 1px solid var(--rule); border-radius: 4px; }
 	.settings label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 	.settings label.check { justify-content: flex-start; }
@@ -295,7 +296,7 @@ Link main notes here
 	// Tag order everywhere: A-Z ignoring case, then exact text
 	const tagOrder = (a, b) => cmp(a.toLowerCase(), b.toLowerCase()) || cmp(a, b);
 
-	// Settings: <vault> attributes in this order, [default, allowed values or a check]
+	// Settings: [default, allowed values or a check]
 	const SETTINGS = {
 		sort: ['date-RO', ['title-AZ', 'title-ZA', 'date-RO', 'date-OR', 'id-AZ']],
 		showTags: ['true', ['true', 'false']],
@@ -305,6 +306,7 @@ Link main notes here
 		newTitle: [STRINGS.newNoteTitle, isFormat], // empty: use the default above
 		dateFormat: ['', isFormat],                 // empty: browser's own format
 		filterTags: ['', isTagList],                // toggled tags (not in the form)
+		locked: ['false', ['true', 'false']],       // read-only page (not in the form): docs/customisation.md
 	};
 	function isFormat(v) { return v.length <= 200 && !/[\x00-\x1F]/.test(v); }
 
@@ -369,7 +371,8 @@ Link main notes here
 
 	// Canonical form: loading and saving again gives the identical string
 	function serializeVault(notes, settings) {
-		const attrs = Object.keys(SETTINGS).map(k => ` ${k}="${xmlEscape(settings[k], true)}"`).join('');
+		const attrs = Object.keys(SETTINGS).filter(k => settings[k] !== SETTINGS[k][0])
+			.map(k => ` ${k}="${xmlEscape(settings[k], true)}"`).join('');
 		return `\n<vault version="1"${attrs}>\n\n` + [...notes].sort(fileOrder).map(n =>
 			`<note id="${xmlEscape(n.id, true)}" updated="${xmlEscape(n.updated || '', true)}">\n` +
 			`<title>${xmlEscape(n.title)}</title>\n` +
@@ -470,6 +473,7 @@ Link main notes here
 
 	// quiet: report only real imports
 	function importTiddlers(list, { quiet = false } = {}) {
+		if (isLocked()) return;
 		let added = 0, replaced = 0, skipped = 0;
 		list.forEach(tw => {
 			// TW5 system tiddlers ("$:/...") are settings/plugins, not notes
@@ -729,6 +733,7 @@ Link main notes here
 		visits = visits.slice(0, +settings.visitsCap);
 		const note = db.find(n => n.id === currentId);
 		if (note) subEl.textContent = formatUpdated(note.updated);
+		document.documentElement.classList.toggle('locked', isLocked());
 		renderList();
 	}
 
@@ -773,7 +778,9 @@ Link main notes here
 		});
 	}
 
-	const hasUnsavedChanges = () => changeSignature() !== savedSignature;
+	// Locked (read-only) page: nothing can change the notes, so nothing is ever unsaved
+	const isLocked = () => settings.locked === 'true';
+	const hasUnsavedChanges = () => !isLocked() && changeSignature() !== savedSignature;
 
 	window.addEventListener('beforeunload', e => {
 		if (hasUnsavedChanges()) { e.preventDefault(); e.returnValue = ''; }
@@ -799,6 +806,7 @@ Link main notes here
 	}
 
 	function toggleEdit() {
+		if (isLocked() && !isEditing) return;
 		isEditing = !isEditing;
 		editorEl.style.display = isEditing ? 'block' : 'none';
 		viewerEl.style.display = isEditing ? 'none' : 'block';
@@ -822,6 +830,7 @@ Link main notes here
 	}
 
 	function createNewNote(content) {
+		if (isLocked()) return;
 		const newNote = { id: newId(), updated: nowIso(), title: formatDate(settings.newTitle || t('newNoteTitle'), new Date()), content: typeof content === 'string' ? content : t('newNoteContent', { date: formatUpdated(nowIso()) }) };
 		db.unshift(newNote);
 		loadNote(newNote.id);
@@ -829,6 +838,7 @@ Link main notes here
 	}
 
 	function deleteCurrentNote() {
+		if (isLocked()) return;
 		const note = db.find(n => n.id === currentId);
 		if (!note) return;
 		if (db.length <= 1) return alert(t('cannotDeleteLast'));
@@ -857,6 +867,7 @@ Link main notes here
 		const id = wikiLinkId(target);
 		if (!id) return navigateTo(target);
 		if (!db.some(n => n.id === id)) {
+			if (isLocked()) return; // a locked page doesn't create notes
 			db.unshift({ id, updated: nowIso(), title: id, content: t('linkNoteContent', { title: id, date: formatUpdated(nowIso()) }) });
 		}
 		loadNote(id);
@@ -865,6 +876,7 @@ Link main notes here
 	function navigateTo(title) {
 		let target = db.find(n => n.title.toLowerCase() === title.toLowerCase());
 		if (!target) {
+			if (isLocked()) return;
 			target = { id: newId(), updated: nowIso(), title: title, content: t('linkNoteContent', { title, date: formatUpdated(nowIso()) }) };
 			db.unshift(target);
 		}

@@ -269,12 +269,18 @@ await check('sort: five orders, ties by id', () => {
   db = keepDb; settings.sort = keepSort;
   return eq(out, { 'title-AZ': 'c3,b2,a1', 'title-ZA': 'a1,b2,c3', 'date-RO': 'b2,c3,a1', 'date-OR': 'a1,c3,b2', 'id-AZ': 'a1,b2,c3' });
 });
-await check('settings: the form writes vault attributes', () => {
-  const f = settingsForm().elements;
-  f.sort.value = 'id-AZ'; f.visitsCap.value = '7'; readSettingsForm();
-  const attrs = buildExportHtml().match(/<vault [^>]*>/)[0];
-  f.sort.value = 'date-RO'; f.visitsCap.value = '20'; readSettingsForm();
-  return attrs.includes('sort="id-AZ"') && attrs.includes('visitsCap="7"') || attrs;
+await check('settings: only values that differ from the default are written to <vault>', () => {
+  const f = settingsForm().elements, vault = () => buildExportHtml().match(/<vault [^>]*>/)[0];
+  const keep = { ...settings };
+  Object.keys(SETTINGS).forEach(k => { settings[k] = SETTINGS[k][0]; });
+  const defaults = vault();
+  fillSettingsForm(); f.sort.value = 'id-AZ'; f.visitsCap.value = '7'; readSettingsForm();
+  const changed = vault();
+  f.sort.value = SETTINGS.sort[0]; f.visitsCap.value = SETTINGS.visitsCap[0]; readSettingsForm();
+  const back = vault();
+  Object.assign(settings, keep); fillSettingsForm(); applySettings();
+  return defaults === '<vault version="1">' && changed === '<vault version="1" sort="id-AZ" visitsCap="7">'
+    && back === defaults || { defaults, changed, back };
 });
 const vaultOf = xml => { const el = document.createElement('script'); el.textContent = xml; return loadVault(el); };
 await check('settings: invalid values fall back to defaults', () => {
@@ -338,6 +344,24 @@ await check('visits: current note left out, stats when nothing else', () => {
   return stats && eq(shown, [note(INDEX_ID).title]) === true || { stats, shown };
 });
 await check('close: returns to the previous note', () => { closeNote(); return eq(currentId, INDEX_ID); });
+await check('locked: read-only page without editing controls, notes cannot change', () => {
+  const shown = id => $get(id).offsetParent !== null;
+  if (isEditing) toggleEdit();
+  loadNote(db.find(n => n.id !== INDEX_ID).id);
+  settings.locked = 'true'; applySettings();
+  const r = {}, count = db.length;
+  r.controlsHidden = !shown('edit-btn') && !shown('delete-btn') && !shown('export-btn') && !shown('settings-btn');
+  r.closeStays = shown('close-btn');
+  toggleEdit(); r.noEditing = !isEditing;
+  createNewNote('x'); deleteCurrentNote(); navigateTo('No such note 123'); followWikiLink('id=no-such-id');
+  importTiddlers([{ title: 'imported', text: 'x' }], { quiet: true });
+  r.notesUnchanged = db.length === count;
+  r.neverUnsaved = !hasUnsavedChanges();
+  r.written = /<vault [^>]*locked="true"/.test(buildExportHtml());
+  settings.locked = 'false'; applySettings();
+  r.unlocked = shown('edit-btn') && shown('export-btn');
+  return Object.values(r).every(Boolean) || r;
+});
 await check('delete: removes the note, opens the index note for reading', () => {
   loadNote(aId); toggleEdit(); deleteCurrentNote();
   return !note(aId) && currentId === INDEX_ID && !isEditing || { currentId, isEditing };
@@ -434,6 +458,12 @@ for (const step of ['first', 'second']) {
   await downloadSelf();
   data[step] = { downloads: downloads.length, dirty: hasUnsavedChanges(), alert: lastAlert };
 }
+'''
+
+LOCK_SUITE = r'''
+data.locked = isLocked();
+data.controls = getComputedStyle(document.querySelector('.page-controls')).display;
+data.exported = buildExportHtml();
 '''
 
 VIEW_SUITE = r'''
@@ -556,6 +586,24 @@ class FileTests(unittest.TestCase):
         self.assertEqual(int(count), len(ET.fromstring(SRC).findall('.//note')))
         css = subprocess.run([XMLLINT, '--xpath', "string(//style[@id = 'wiki-theme'])", str(WIKI)], capture_output=True, text=True, encoding='utf-8', check=True).stdout # spaces around '=' are essential for Windows+MSYS2
         self.assertIn('.icon-btn', css)
+
+    @unittest.skipUnless(XMLSTARLET, 'xmlstarlet not found')
+    def test_xmlstarlet_locks_and_unlocks_the_wiki(self):
+        with tempfile.TemporaryDirectory(prefix='diffly-test-') as tmp:
+            copy = Path(tmp) / 'wiki.html'
+            copy.write_text(SRC, encoding='utf-8', newline='\n')
+            ed = lambda *args: subprocess.run([XMLSTARLET, 'ed', '-L', '-O', '-P', *args, str(copy)], check=True)
+            ed('-i', '//vault', '-t', 'attr', '-n', 'locked', '-v', 'true')  # as in docs/customisation.md
+            locked = copy.read_text(encoding='utf-8')
+            self.assertIn('locked="true"', locked[:locked.index('</vault>')])
+            if CHROME:
+                copy.write_text(make_page(locked, LOCK_SUITE), encoding='utf-8', newline='\n')
+                d = run_chrome(copy.as_uri(), tmp)['data']
+                self.assertEqual((d['locked'], d['controls']), (True, 'none'))
+                self.assertIn('locked="true"', d['exported'][:d['exported'].index('</vault>')])
+                copy.write_text(locked, encoding='utf-8', newline='\n')
+            ed('-d', '//vault/@locked')
+            self.assertNotIn('locked=', copy.read_text(encoding='utf-8').split('</vault>')[0])
 
     @unittest.skipUnless(XMLSTARLET, 'xmlstarlet not found')
     def test_xmlstarlet_edits_keep_the_page_working(self):
