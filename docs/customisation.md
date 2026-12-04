@@ -33,7 +33,19 @@ Options are attributes of the `<vault>` element at the top of the file. Only val
 | `newTitle` | title format with `{YYYY}` `{MM}` `{DD}` `{H}` `{M}` `{S}` | `{YYYY}-{MM}-{DD} Untitled` | Settings |
 | `dateFormat` | same placeholders; empty is the browser's format | empty | Settings |
 | `filterTags` | toggled tags, space-separated | empty | the tag list |
-| `locked` | `true`, `false` | `false` | the file only |
+| `locked` | `true`, `false` | `false` | the file or the address |
+| `start` | a note id: the note shown first (if it exists) | `.index` | the file or the address |
+
+### Options in the page address
+
+Any option can also be given in the page address, after `#`, as `name=value` pairs joined with `&`:
+
+```
+diffly-wiki.html#start=setup
+diffly-wiki.html#start=setup&locked=true&sort=title-AZ
+```
+
+They apply to that visit only. Saving keeps the file's own values, unless the option was changed in Settings afterwards. Unknown names and invalid values are ignored. Values are URL-encoded, so a note id with spaces or `&` is written with `%20` or `%26`.
 
 ### Locked: a read-only wiki
 
@@ -43,7 +55,7 @@ With `locked="true"` the wiki is for reading only, for example as embedded or sh
 * notes can't be created, edited, deleted or imported, and links to missing notes do nothing
 * reading works as usual: the note list, search, tags, links, visits and Close
 
-`locked` isn't in the Settings panel. Set or remove it in the file, by hand or from the command line:
+`locked` isn't in the Settings panel. Give it in a link (`#locked=true`, as above), or set or remove it in the file, by hand or from the command line:
 
 ```
 xmlstarlet ed -L -O -P -i '//vault' -t attr -n locked -v true diffly-wiki.html   # lock

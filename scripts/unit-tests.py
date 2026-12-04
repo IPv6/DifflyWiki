@@ -181,7 +181,7 @@ class Server:
 MAIN_SUITE = r'''
 data.exportUnchanged = buildExportHtml();   // before anything changes
 
-await check('startup: index note is open', () => eq(currentId, INDEX_ID));
+await check('startup: index note is open', () => eq(currentId, I_ID));
 await check('startup: nothing unsaved', () => !hasUnsavedChanges() || 'unsaved right after load');
 await check('startup: index card hides delete and close', () =>
   document.getElementById('delete-btn').hidden && document.getElementById('close-btn').hidden || 'visible');
@@ -327,7 +327,7 @@ await check('tiddloid: $tw answers title, dirty state, shared text and files', (
   const tid = w.deserializeTiddlers('application/x-tiddler', 'title: T1\ntags: x\n\nbody', {});
   const png = w.deserializeTiddlers('image/png', 'xx', { title: 'p' });
   const txt = w.deserializeTiddlers('text/plain', 'hello', { title: 'note.txt' });
-  return w.getTiddlerText('$:/SiteTitle') === note(INDEX_ID).title && $tw.saverHandler.isDirty() === hasUnsavedChanges()
+  return w.getTiddlerText('$:/SiteTitle') === note(I_ID).title && $tw.saverHandler.isDirty() === hasUnsavedChanges()
     && shared && tid[0].title === 'T1' && tid[0].text === 'body' && png.length === 0 && txt[0].title === 'note'
     && $tw.utils.parseFields('a: 1').a === '1' || { shared, tid, png, txt };
 });
@@ -337,17 +337,17 @@ await check('tiddloid: Story.navigateTiddler opens by title', () => {
 });
 
 await check('visits: current note left out, stats when nothing else', () => {
-  visits = []; loadNote(INDEX_ID);
+  visits = []; loadNote(I_ID);
   const stats = document.querySelectorAll('#visits .stats').length > 0;
   loadNote(aId);
   const shown = [...document.querySelectorAll('#visits .visit')].map(e => e.textContent);
-  return stats && eq(shown, [note(INDEX_ID).title]) === true || { stats, shown };
+  return stats && eq(shown, [note(I_ID).title]) === true || { stats, shown };
 });
-await check('close: returns to the previous note', () => { closeNote(); return eq(currentId, INDEX_ID); });
+await check('close: returns to the previous note', () => { closeNote(); return eq(currentId, I_ID); });
 await check('locked: read-only page without editing controls, notes cannot change', () => {
   const shown = id => $get(id).offsetParent !== null;
   if (isEditing) toggleEdit();
-  loadNote(db.find(n => n.id !== INDEX_ID).id);
+  loadNote(db.find(n => n.id !== I_ID).id);
   settings.locked = 'true'; applySettings();
   const r = {}, count = db.length;
   r.controlsHidden = !shown('edit-btn') && !shown('delete-btn') && !shown('export-btn') && !shown('settings-btn');
@@ -364,7 +364,7 @@ await check('locked: read-only page without editing controls, notes cannot chang
 });
 await check('delete: removes the note, opens the index note for reading', () => {
   loadNote(aId); toggleEdit(); deleteCurrentNote();
-  return !note(aId) && currentId === INDEX_ID && !isEditing || { currentId, isEditing };
+  return !note(aId) && currentId === I_ID && !isEditing || { currentId, isEditing };
 });
 
 await check('save: plain download, then saved and the toast shows', async () => {
@@ -433,7 +433,14 @@ await check("save: into the chosen file (File System Access): chosen once, extra
 data.exportEdited = buildExportHtml();
 '''
 
-HASH_SUITE = r'''data.currentId = currentId;'''
+HASH_SUITE = r'''
+const header = () => buildExportHtml().match(/<vault [^>]*>/)[0];
+Object.assign(data, { currentId, sort: settings.sort, locked: isLocked(), unsaved: hasUnsavedChanges(), header: header() });
+if (!isLocked()) {  // a setting from the address, then changed in the form: the change is saved
+  const f = settingsForm().elements; f.sort.value = 'id-AZ'; readSettingsForm();
+  data.headerAfterForm = header();
+}
+'''
 
 HOST_SUITE = r'''
 data.lang = document.documentElement.lang;
@@ -510,14 +517,21 @@ class BrowserTests:
     def test_export_after_edits_is_well_formed_xml(self):
         ET.fromstring(strip_probe(self.result['data']['exportEdited']))
 
-    def test_url_hash_opens_that_note(self):
+    def test_settings_from_the_page_address(self):
         note_id = first_other_id(SRC)
         if not note_id:
             self.skipTest('the wiki has no note besides the index note')
-        r = self.open(make_page(SRC, HASH_SUITE), 'hash.html', '#id=' + note_id)
-        self.assertEqual(r['data']['currentId'], note_id)
-        r = self.open(make_page(SRC, HASH_SUITE), 'hash.html', '#id=no-such-note')
-        self.assertEqual(r['data']['currentId'], '.index')
+        header = re.search(r'<vault [^>]*>', SRC).group(0)
+        visit = lambda h: self.open(make_page(SRC, HASH_SUITE), 'hash.html', h)['data']
+        # start note and sort for this visit only: nothing unsaved, the file keeps its own values
+        d = visit(f'#start={note_id}&sort=title-AZ')
+        self.assertEqual((d['currentId'], d['sort'], d['unsaved'], d['header']), (note_id, 'title-AZ', False, header))
+        self.assertIn('sort="id-AZ"', d['headerAfterForm'], 'a change made in the form is saved')
+        self.assertNotIn('start=', d['headerAfterForm'])
+        # locked from the address; a missing start note, unknown names and invalid values are ignored
+        d = visit('#start=no-such-note&locked=true&bogus=1&sort=sideways&visitsCap=%E0%A4')
+        file_sort = (re.search(r'sort="([^"]*)"', header) or [None, 'date-RO'])[1]
+        self.assertEqual((d['currentId'], d['locked'], d['sort'], d['header']), ('.index', True, file_sort, header))
 
     def test_host_strings_fill_and_stay_out_of_the_file(self):
         host = "<script>window.STRINGS = { lang: 'de', export: 'Speichern' };</script>"
