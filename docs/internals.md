@@ -23,6 +23,7 @@ The vault comes right after `<meta charset>`: the charset tag must stay within t
 - **Canonical form.** Loading and saving again gives the identical string:
   - notes are written sorted by title, then id, comparing code points (not `localeCompare`), so every browser and locale writes the same order;
   - note content is trimmed on load and on save;
+  - settings given in the page address (`#start=setup&locked=true`) apply to that visit only: one that isn't changed afterwards is saved with its value from the file;
   - settings are `<vault>` attributes in the fixed `SETTINGS` order, written only when they differ from the default, so a wiki with default settings has just `<vault version="1">`. Each setting has a default and its allowed values or a check; a missing or invalid value is the default.
 - **CDATA.** Note content is written as CDATA, so HTML and Markdown stay readable in the file. Some sequences are split across two CDATA sections:
   - the CDATA end marker (`]]` followed by `>`), which would end the section;

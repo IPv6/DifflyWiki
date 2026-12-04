@@ -42,7 +42,7 @@ Link main notes here
 </vault>
 </script>
 
-<title>DifflyWiki~v1.08</title>
+<title>DifflyWiki~v1.09</title>
 <meta name="application-name" content="DifflyWiki" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <style id="wiki-theme">/*<![CDATA[*/
@@ -258,7 +258,7 @@ Link main notes here
 	const t = (key, vars = {}) =>
 		(STRINGS[key] ?? key).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
 
-	// Fills [data-l10n*] elements; after the export snapshot, so files keep keys (docs/internals.md)
+	// Fills [data-l10n*] after the snapshot, so files keep the keys
 	function applyStrings() {
 		document.documentElement.lang = STRINGS.lang;
 		document.querySelectorAll('[data-l10n]').forEach(el => { el.textContent = t(el.dataset.l10n); });
@@ -281,7 +281,7 @@ Link main notes here
 		return c ? c.textContent : '';
 	}
 
-	// Raw text, keeping markup inside (hand-edited notes may hold raw HTML)
+	// Raw text, keeping any markup (hand-edited notes)
 	function childMarkup(el, name) {
 		const c = Array.from(el.children).find(e => e.localName === name);
 		if (!c) return '';
@@ -289,12 +289,14 @@ Link main notes here
 			? new XMLSerializer().serializeToString(node) : node.textContent).join('');
 	}
 
-	// #tag, #tag-with-dashes, #tag_with_underscores; a dash only between word characters
+	// #tag, #tag-with-dashes, #tag_with_underscores
 	const TAG_RE = /#[\w가-힣]+(?:-[\w가-힣]+)*/g;
 	const ONE_TAG_RE = new RegExp(`^${TAG_RE.source}$`);
 	const isTagList = v => v === '' || v.split(' ').every(tag => ONE_TAG_RE.test(tag));
 	// Tag order everywhere: A-Z ignoring case, then exact text
 	const tagOrder = (a, b) => cmp(a.toLowerCase(), b.toLowerCase()) || cmp(a, b);
+
+	const I_ID = '.index'; // the index note's fixed id
 
 	// Settings: [default, allowed values or a check]
 	const SETTINGS = {
@@ -306,7 +308,8 @@ Link main notes here
 		newTitle: [STRINGS.newNoteTitle, isFormat], // empty: use the default above
 		dateFormat: ['', isFormat],                 // empty: browser's own format
 		filterTags: ['', isTagList],                // toggled tags (not in the form)
-		locked: ['false', ['true', 'false']],       // read-only page (not in the form): docs/customisation.md
+		locked: ['false', ['true', 'false']],       // read-only (not in the form)
+		start: [I_ID, v => v !== '' && isFormat(v)], // id of the note shown first (not in the form)
 	};
 	function isFormat(v) { return v.length <= 200 && !/[\x00-\x1F]/.test(v); }
 
@@ -396,7 +399,7 @@ Link main notes here
 
 	function buildExportHtml() {
 		const root = pristineRoot.cloneNode(true);
-		root.querySelector('#' + VAULT_ID).textContent = serializeVault(db, settings);
+		root.querySelector('#' + VAULT_ID).textContent = serializeVault(db, savedSettings());
 		// A newline after </html> (as XML tools write it) lands in <body>: reset
 		return '<!DOCTYPE html>\n' + xmlVoidTags(root.outerHTML).replace(/\s*<\/body><\/html>$/, '\n\n</body></html>\n');
 	}
@@ -415,7 +418,7 @@ Link main notes here
 		a.remove();
 	}
 
-	// "Saved" toast: each save restarts the timer, so repeated saves can't leave it stuck
+	// Each save restarts the timer: repeated saves can't leave it stuck
 	const SAVED_TOAST_MS = 5000;
 	let savedToastTimer = null;
 	function showSavedToast() {
@@ -476,7 +479,7 @@ Link main notes here
 		if (isLocked()) return;
 		let added = 0, replaced = 0, skipped = 0;
 		list.forEach(tw => {
-			// TW5 system tiddlers ("$:/...") are settings/plugins, not notes
+			// "$:/..." tiddlers are TW5 system ones, not notes
 			if (!tw || typeof tw.title !== 'string' || tw.title.startsWith('$:/')) { skipped++; return; }
 			const note = {
 				id: typeof tw.id === 'string' && tw.id ? tw.id : newId(),
@@ -488,14 +491,25 @@ Link main notes here
 			if (at >= 0) { db[at] = note; replaced++; } else { db.push(note); added++; }
 		});
 		if (added + replaced) savedSignature = null; // a replaced note may keep its date: still unsaved
-		loadNote(db.some(n => n.id === currentId) ? currentId : (db.find(n => n.id === INDEX_ID) || byRecent()[0]).id);
+		loadNote(db.some(n => n.id === currentId) ? currentId : (db.find(n => n.id === I_ID) || byRecent()[0]).id);
 		if (!quiet || added + replaced) alert(t('importDone', { added, replaced, skipped }));
 	}
 
 	// === STATE && UI ===
 	let { notes: db, settings } = loadVault($get(VAULT_ID));
+	// Settings from the address (#start=setup&locked=true): this visit only, unless changed later
+	const fileSettings = { ...settings }, addressSettings = {};
+	for (const pair of location.hash.slice(1).split('&')) {
+		const at = pair.indexOf('=');
+		try {
+			const key = decodeURIComponent(pair.slice(0, at)), value = decodeURIComponent(pair.slice(at + 1));
+			if (at > 0 && Object.hasOwn(SETTINGS, key) && validSetting(key, value)) addressSettings[key] = settings[key] = value;
+		} catch (e) { /* malformed %-escape: ignored */ }
+	}
+	const savedSettings = () => Object.fromEntries(Object.keys(SETTINGS).map(k =>
+		[k, k in addressSettings && settings[k] === addressSettings[k] ? fileSettings[k] : settings[k]]));
 
-	// Unsaved changes: (id, updated) pairs and settings vs. the last load or save
+	// Unsaved changes: (id, updated) pairs and settings vs. the last save
 	const changeSignature = () => db.map(n => n.id + '\u0000' + n.updated).sort().join('\n') + '\n' + JSON.stringify(settings);
 	let savedSignature = changeSignature(); // before .index may be created
 
@@ -528,12 +542,11 @@ Link main notes here
 		return settings.dateFormat ? formatDate(settings.dateFormat, d) : d.toLocaleString();
 	}
 
-	// Start page: fixed id, opened on load and recreated if missing; otherwise a normal note
-	const INDEX_ID = '.index';
+	// Index note: fixed id, recreated if missing
 	function ensureIndexNote() {
-		let note = db.find(n => n.id === INDEX_ID);
+		let note = db.find(n => n.id === I_ID);
 		if (!note) {
-			note = { id: INDEX_ID, updated: nowIso(), title: t('indexTitle'), content: t('indexContent') };
+			note = { id: I_ID, updated: nowIso(), title: t('indexTitle'), content: t('indexContent') };
 			db.unshift(note);
 		}
 		return note;
@@ -543,7 +556,7 @@ Link main notes here
 	// Toggled tag filters, saved in the file (settings.filterTags)
 	let selectedTags = new Set(settings.filterTags.split(' ').filter(Boolean));
 	const keepTagFilter = () => { settings.filterTags = [...selectedTags].sort(tagOrder).join(' '); };
-	// Tags to show: those in notes, plus toggled ones no note uses any more
+	// Tags shown: those in notes, plus toggled ones
 	const allTags = () => new Set([...db.flatMap(n => tagsOf(n.content)), ...selectedTags]);
 	let isEditing = false;
 	// Recently opened note ids, newest first (this session only)
@@ -562,13 +575,13 @@ Link main notes here
 	const EXT_LINK_RE = /\[([^\]]+)\]\((https?:\/\/[^\s]+)\)/g; // [label](https://...)
 	const WIKI_LINK_RE = /\[\[(.*?)\]\]/g;                       // [[Title]] or [[id=xyz]]
 	const escHtml = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-	// Tags of a note, ignoring code and links (as the note view does)
+	// Tags of a note, ignoring code and links
 	const tagsOf = text => [CODE_BLOCK_RE, INLINE_CODE_RE, EXT_LINK_RE, WIKI_LINK_RE]
 		.reduce((rest, re) => rest.replace(re, ' '), text).match(TAG_RE) || [];
 
 	function parseMarkdown(text) {
 		if (!text) return "";
-		// Code is set aside first (private-use placeholders) and put back, escaped, at the end
+		// Code set aside first, put back escaped at the end
 		const stash = [];
 		const keep = html => `\uE000${stash.push(html) - 1}\uE001`;
 		return text
@@ -580,7 +593,7 @@ Link main notes here
 			.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')   // bold before italic, so ** isn't split
 			.replace(/\*([^*\s](?:[^*\n]*[^*\s])?)\*/g, '<i>$1</i>') // *x* but not "a * b * c"
 			.replace(/^---$/gm, '<hr>')
-			// Finished links are set aside too, so a #anchor in the address isn't taken for a tag
+			// Links set aside too: a #anchor in a URL isn't a tag
 			.replace(EXT_LINK_RE, (m, label, url) => keep(`<a href="${url.replace(/"/g, '%22')}" target="_blank" class="ext-link">${label}</a>`))
 			// WikiLinks: [[Title]], or [[id=xyz]] shown with that note's title
 			.replace(WIKI_LINK_RE, (m, target) => {
@@ -611,7 +624,7 @@ Link main notes here
 		subEl.textContent = formatUpdated(note.updated);
 		viewerEl.innerHTML = parseMarkdown(note.content);
 		// The index note can't be deleted or closed
-		for (const btn of ['delete-btn', 'close-btn']) $get(btn).hidden = id === INDEX_ID;
+		for (const btn of ['delete-btn', 'close-btn']) $get(btn).hidden = id === I_ID;
 		renderList();
 		window.scrollTo(0, 0);
 	}
@@ -738,7 +751,7 @@ Link main notes here
 	}
 
 	const VISIT_TITLE_MAX = 50;
-	// Clips to max characters + "..."; whole characters, so emoji stay whole
+	// Clips to max + "..." (whole characters: emoji stay whole)
 	function clip(text, max) {
 		const chars = Array.from(text);
 		return chars.length > max ? chars.slice(0, max).join('') + '...' : text;
@@ -778,7 +791,7 @@ Link main notes here
 		});
 	}
 
-	// Locked (read-only) page: nothing can change the notes, so nothing is ever unsaved
+	// Locked page: notes can't change, nothing is unsaved
 	const isLocked = () => settings.locked === 'true';
 	const hasUnsavedChanges = () => !isLocked() && changeSignature() !== savedSignature;
 
@@ -815,7 +828,7 @@ Link main notes here
 		editBtn.title = t(isEditing ? 'done' : 'edit');
 		titleEl.readOnly = !isEditing;
 		if (isEditing) {
-			// Caret at the start, not where the browser left it (the end)
+			// Caret at the start (the browser leaves it at the end)
 			editorEl.focus();
 			editorEl.setSelectionRange(0, 0);
 			editorEl.scrollTop = 0;
@@ -846,13 +859,13 @@ Link main notes here
 		if (isEditing) toggleEdit();
 		db = db.filter(n => n.id !== currentId);
 		visits = visits.filter(v => v !== currentId);
-		loadNote((db.find(n => n.id === INDEX_ID) || byRecent()[0]).id);
+		loadNote((db.find(n => n.id === I_ID) || byRecent()[0]).id);
 	}
 
-	// Close: back to the previous note, else the index; it leaves the history
+	// Close: previous note, else the index; it leaves the history
 	function closeNote() {
 		const prev = visits.slice(1).find(id => db.some(n => n.id === id))
-			|| (db.some(n => n.id === INDEX_ID) ? INDEX_ID : null);
+			|| (db.some(n => n.id === I_ID) ? I_ID : null);
 		if (!prev || prev === currentId) return;
 		if (isEditing) toggleEdit();
 		visits = visits.filter(v => v !== currentId);
@@ -883,7 +896,7 @@ Link main notes here
 		loadNote(target.id);
 	}
 
-	// After parsing (so the snapshot holds the whole page): snapshot, then render
+	// Snapshot the parsed page, then render
 	document.addEventListener('DOMContentLoaded', () => {
 		pristineRoot = document.documentElement.cloneNode(true);
 		applyStrings();
@@ -893,13 +906,8 @@ Link main notes here
 			const link = e.target.closest('.wiki-link');
 			if (link) followWikiLink(link.dataset.link);
 		});
-		// page.html#id=xyz opens that note instead of the index note, if it exists
-		let start = currentId;
-		try {
-			const id = decodeURIComponent(/^#id=(.+)$/.exec(location.hash)?.[1] || '');
-			if (db.some(n => n.id === id)) start = id;
-		} catch (e) { /* malformed %-escape: ignore */ }
-		loadNote(start);
+		// The start note if it exists, else the index note
+		loadNote(db.some(n => n.id === settings.start) ? settings.start : currentId);
 	});
 //]]></script>
 <script id="wiki-hooks">//<![CDATA[
@@ -917,7 +925,7 @@ Link main notes here
 			'$:/palette': () => '$:/palettes/Diffly',
 			'$:/palettes/Diffly': () => 'page-background: #f4f4f4',
 		};
-		const indexNote = () => db.find(n => n.id === INDEX_ID);
+		const indexNote = () => db.find(n => n.id === I_ID);
 		// Note text without markup (DOMParser runs no scripts or handlers)
 		const plainText = md => new DOMParser().parseFromString(parseMarkdown(md).replace(/<br>|<\/(h1|h2|pre|li|p|div)>/g, ' $&'), 'text/html').body.textContent.replace(/\s+/g, ' ').trim();
 		const parseFields = text => {
@@ -941,7 +949,7 @@ Link main notes here
 				getTiddler: () => undefined,
 				parseText: () => null,
 				makeWidget: () => ({ render() {}, children: [{ children: [{ dispatchEvent: handleTwEvent }] }] }),
-				// Shared files -> tiddlers: TW5 JSON, .tid, or plain text; binary files are skipped
+				// Shared files: TW5 JSON, .tid or text; binary ones skipped
 				deserializeTiddlers(type, text, fields = {}) {
 					if (BINARY_TYPE.test(type || '')) return [];
 					if (type === 'application/json') {
@@ -985,20 +993,20 @@ Link main notes here
 		}
 	}
 
-	// JSON export: Tiddloid's bridge if present (no blob downloads there), else a download
+	// JSON export: Tiddloid's bridge if present, else a download
 	function downloadText(text, filename, type) {
 		if (typeof window.twi?.saveDownload === 'function') window.twi.saveDownload(text, filename);
 		else download(new Blob([text], { type }), filename);
 	}
 
-	// Tiddloid's "twi" bridge writes the opened file in place; it reports nothing back
+	// Tiddloid's "twi" bridge saves in place (no reply)
 	async function saveWithTiddloid(html) {
 		if (typeof window.twi?.saveWiki !== 'function') return 'pass';
 		window.twi.saveWiki(html);
 		return 'ok';
 	}
 
-	// TiddlyWiki's custom saver hook (TiddlyStow v1), here or in the parent frame
+	// TiddlyWiki's custom saver hook (TiddlyStow v1), page or parent
 	function findCustomSaver(w) {
 		try { return typeof w?.$tw?.customSaver?.save === 'function' ? w.$tw.customSaver : null; }
 		catch (e) { return null; } // parent frame from another origin
@@ -1009,7 +1017,7 @@ Link main notes here
 		return new Promise((resolve, reject) => saver.save(html, 'save', err => (err ? reject(err) : resolve('ok'))));
 	}
 
-	// The wiki's own file (Chrome/Edge, file:// only), chosen once in an Open dialog (docs/internals.md)
+	// The wiki's own file (Chrome/Edge, file://), picked once in an Open dialog (docs/internals.md)
 	let saveFileHandle = null;
 	const SAVE_FILE_KEY = location.href.split('#')[0];
 	const canSaveToFile = () => location.protocol === 'file:' && typeof window.showOpenFilePicker === 'function';
@@ -1023,7 +1031,7 @@ Link main notes here
 		fileHandles('readonly').then(store => {
 			const get = store.get(SAVE_FILE_KEY);
 			get.onsuccess = () => { saveFileHandle = saveFileHandle || get.result || null; };
-		}).catch(() => {}); // no IndexedDB (private window...): the dialog just asks again
+		}).catch(() => {}); // no IndexedDB: the dialog asks again
 	}
 
 	// 'granted', 'denied', or 'click': the browser wants a fresh click
