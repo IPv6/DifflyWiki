@@ -35,7 +35,7 @@ Save writes the wiki back into its own file when it can, and downloads a copy ot
 ## More details
 
 * Visit history for fast navigation (instead of a TiddlyWiki-style story river)
-* New notes: customizable title format
+* New notes: customizable title format; text selected in the open note goes into the new note, and while editing, the selection is replaced with a link to the new note (`[[id=...]]`)
 * Markdown: basic support for formatting, links, fenced code blocks and inline HTML
 * WikiLinks: `[[Title]]` links by title by default; `[[id=...]]` links by note id, which can be handy for hand-written documentation. Clicking a link to a missing note creates it
 * Tags: filter the note list by tags (always sorted A-Z); the selected filter is saved in the file

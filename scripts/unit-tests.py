@@ -323,13 +323,22 @@ await check('json import: replaces by id, adds new ids, skips $:/ tiddlers', () 
 await check('tiddloid: $tw answers title, dirty state, shared text and files', () => {
   const w = $tw.wiki, count = db.length;
   w.makeWidget().children[0].children[0].dispatchEvent({ type: 'tm-new-tiddler', param: { text: 'shared' } });
-  const shared = db.length === count + 1 && db[0].content === 'shared';
+  const shared = db.length === count + 1 && db[0].content.startsWith('shared #draft');  // through the {sel} template
   const tid = w.deserializeTiddlers('application/x-tiddler', 'title: T1\ntags: x\n\nbody', {});
   const png = w.deserializeTiddlers('image/png', 'xx', { title: 'p' });
   const txt = w.deserializeTiddlers('text/plain', 'hello', { title: 'note.txt' });
   return w.getTiddlerText('$:/SiteTitle') === note(I_ID).title && $tw.saverHandler.isDirty() === hasUnsavedChanges()
     && shared && tid[0].title === 'T1' && tid[0].text === 'body' && png.length === 0 && txt[0].title === 'note'
     && $tw.utils.parseFields('a: 1').a === '1' || { shared, tid, png, txt };
+});
+await check('tiddloid: "New tiddler" while editing (empty text) turns the selection into a link, like +', () => {
+  if (isEditing) toggleEdit();
+  db.unshift({ id: 'tl-src', updated: '2026-01-01T00:00:00Z', title: 'TL', content: 'one TWO three' });
+  loadNote('tl-src'); toggleEdit(); editorEl.setSelectionRange(4, 7);
+  $tw.wiki.makeWidget().children[0].children[0].dispatchEvent({ type: 'tm-new-tiddler', param: { text: '' } });
+  const made = db[0], ok = note('tl-src').content === `one [[id=${made.id}]] three` && made.content.startsWith('TWO #draft');
+  toggleEdit();
+  return ok || { src: note('tl-src').content, made: made.content };
 });
 await check('tiddloid: Story.navigateTiddler opens by title', () => {
   new $tw.Story().navigateTiddler('Beta');
@@ -344,6 +353,34 @@ await check('visits: current note left out, stats when nothing else', () => {
   return stats && eq(shown, [note(I_ID).title]) === true || { stats, shown };
 });
 await check('close: returns to the previous note', () => { closeNote(); return eq(currentId, I_ID); });
+await check('new note: selected text goes into it; in the editor it becomes a link', () => {
+  const r = {};
+  if (isEditing) toggleEdit();
+  db.unshift({ id: 'sel-src', updated: '2026-01-01T00:00:00Z', title: 'Sel source', content: 'alpha PICKME omega' });
+  loadNote('sel-src');
+  // read mode: a selection in the note view
+  const text = [...viewerEl.childNodes].find(n => n.nodeType === 3 && n.data.includes('PICKME'));
+  const range = document.createRange(), at = text.data.indexOf('PICKME');
+  range.setStart(text, at); range.setEnd(text, at + 6);
+  getSelection().removeAllRanges(); getSelection().addRange(range);
+  createNewNote();
+  r.fromView = db[0].content.startsWith('PICKME #draft') && note('sel-src').content === 'alpha PICKME omega' && isEditing;
+  getSelection().removeAllRanges();
+  // edit mode: the selection (with spaces around it) moves to the new note and becomes a link
+  loadNote('sel-src');
+  editorEl.setSelectionRange(5, 13);  // " PICKME "
+  createNewNote();
+  const made = db[0];
+  r.fromEditor = note('sel-src').content === `alpha [[id=${made.id}]] omega` && made.content.startsWith('PICKME #draft')
+    && currentId === made.id && isEditing;
+  // nothing selected, and a note created by a link: "..."
+  editorEl.setSelectionRange(0, 0);
+  createNewNote();
+  r.noSelection = db[0].content.startsWith('... #draft');
+  toggleEdit(); navigateTo('Sel link target');
+  r.fromLink = note(currentId).content.startsWith('... #draft for `Sel link target`');
+  return Object.values(r).every(Boolean) || r;
+});
 await check('locked: read-only page without editing controls, notes cannot change', () => {
   const shown = id => $get(id).offsetParent !== null;
   if (isEditing) toggleEdit();

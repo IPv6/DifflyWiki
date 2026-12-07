@@ -42,7 +42,7 @@ Link main notes here
 </vault>
 </script>
 
-<title>DifflyWiki~v1.09</title>
+<title>DifflyWiki~v1.10</title>
 <meta name="application-name" content="DifflyWiki" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <style id="wiki-theme">/*<![CDATA[*/
@@ -144,10 +144,9 @@ Link main notes here
 <script id="wiki-i18n">//<![CDATA[
 	// === UI STRINGS ===
 	// "{...}" marks a value filled in at runtime
-	// A host page may set window.STRINGS before the wiki loads
 	const EN_STRINGS = {
 		lang: 'en',
-		footer: '© 2026 <a href="https://github.com/IPv6/DifflyWiki" target="_blank" rel="noopener">DifflyWiki</a>. MIT License', // HTML
+		footer: '© 2026 <a href="https://github.com/IPv6/DifflyWiki" target="_blank">DifflyWiki</a>. MIT License', // HTML
 		titlePlaceholder: 'Title',
 		searchPlaceholder: 'Search',
 		edit: 'Edit',
@@ -163,11 +162,10 @@ Link main notes here
 		confirmDelete: 'Delete note "{title}"?',
 		cannotDeleteLast: 'Cannot delete the last note.',
 		untitled: 'Untitled',
-		pageTitle: '{note} - {wiki}', // browser tab title
-		stats: 'Stats · Notes: {notes} · Tags: {tags} · Last edited: {date}', // when there are no visits; " · " splits parts
-		newNoteTitle: '{YYYY}-{MM}-{DD} Untitled', // default for the "New note title" setting
-		newNoteContent: '... #draft\n\n{date}', // {date}: now, shown like the date under a title
-		linkNoteContent: '... #draft for `{title}`\n\n{date}',
+		pageTitle: '{note} - {wiki}',
+		newNoteTitle: '{YYYY}-{MM}-{DD} Untitled',
+		newNoteContent: '{sel} #draft\n\n{date}', // {sel}: the selected text, or ...
+		linkNoteContent: '{sel} #draft for `{title}`\n\n{date}',
 		indexTitle: 'Index',
 		indexContent: '# Start of the wiki\nLink main notes here',
 		settings: 'Settings',
@@ -179,6 +177,7 @@ Link main notes here
 		sortIdAZ: 'Id, A-Z',
 		showTags: 'Show tags filter',
 		showSearch: 'Show search',
+		stats: 'Stats · Notes: {notes} · Tags: {tags} · Last edited: {date}', // when there are no visits
 		visitsCap: 'Recent visits to keep',
 		visitsPlace: 'Recent visits',
 		placeBelow: 'Below note',
@@ -193,7 +192,7 @@ Link main notes here
 		importFailed: 'Import failed: {error}',
 		saved: 'Saved successfully',
 		saveFailed: 'Could not save: {error}',
-		saveClickAgain: 'Click Save once more to save into the chosen file.',
+		saveClickAgain: 'Click Save once more to finish.',
 	};
 	window.STRINGS = window.STRINGS || {};
 	for (const key in EN_STRINGS) if (!(key in STRINGS)) STRINGS[key] = EN_STRINGS[key];
@@ -221,7 +220,7 @@ Link main notes here
 <aside id="sidebar">
 	<div class="page-controls">
 		<div class="page-icons">
-			<button class="icon-btn ic-new" data-l10n-title="newNote" onclick="createNewNote()">·</button>
+			<button class="icon-btn ic-new" data-l10n-title="newNote" onmousedown="event.preventDefault()" onclick="createNewNote()">·</button>
 			<button id="settings-btn" class="icon-btn ic-settings" data-l10n-title="settings" onclick="toggleSettings()">·</button>
 		</div>
 		<button id="export-btn" class="btn export-btn" data-l10n="export" data-l10n-title="exportHint" onclick="downloadSelf()">·</button>
@@ -372,7 +371,7 @@ Link main notes here
 			|| cmp(a.id, b.id);
 	}
 
-	// Canonical form: loading and saving again gives the identical string
+	// Canonical: load + save gives the identical string
 	function serializeVault(notes, settings) {
 		const attrs = Object.keys(SETTINGS).filter(k => settings[k] !== SETTINGS[k][0])
 			.map(k => ` ${k}="${xmlEscape(settings[k], true)}"`).join('');
@@ -400,7 +399,7 @@ Link main notes here
 	function buildExportHtml() {
 		const root = pristineRoot.cloneNode(true);
 		root.querySelector('#' + VAULT_ID).textContent = serializeVault(db, savedSettings());
-		// A newline after </html> (as XML tools write it) lands in <body>: reset
+		// A newline after </html> (XML tools) lands in <body>: reset
 		return '<!DOCTYPE html>\n' + xmlVoidTags(root.outerHTML).replace(/\s*<\/body><\/html>$/, '\n\n</body></html>\n');
 	}
 
@@ -418,7 +417,7 @@ Link main notes here
 		a.remove();
 	}
 
-	// Each save restarts the timer: repeated saves can't leave it stuck
+	// Each save restarts the timer, so it can't get stuck
 	const SAVED_TOAST_MS = 5000;
 	let savedToastTimer = null;
 	function showSavedToast() {
@@ -497,7 +496,7 @@ Link main notes here
 
 	// === STATE && UI ===
 	let { notes: db, settings } = loadVault($get(VAULT_ID));
-	// Settings from the address (#start=setup&locked=true): this visit only, unless changed later
+	// Address settings (#start=setup&locked=true): this visit only, unless changed later
 	const fileSettings = { ...settings }, addressSettings = {};
 	for (const pair of location.hash.slice(1).split('&')) {
 		const at = pair.indexOf('=');
@@ -509,11 +508,11 @@ Link main notes here
 	const savedSettings = () => Object.fromEntries(Object.keys(SETTINGS).map(k =>
 		[k, k in addressSettings && settings[k] === addressSettings[k] ? fileSettings[k] : settings[k]]));
 
-	// Unsaved changes: (id, updated) pairs and settings vs. the last save
+	// Unsaved: notes (id, updated) + settings vs. the last save
 	const changeSignature = () => db.map(n => n.id + '\u0000' + n.updated).sort().join('\n') + '\n' + JSON.stringify(settings);
 	let savedSignature = changeSignature(); // before .index may be created
 
-	// Dates: ISO 8601 UTC. New ids: zzz_<seconds since 1970>_<5 random characters>
+	// Dates: ISO 8601 UTC. New ids: zzz_<unixstamp>_<5 chars>
 	function newId(notes = db) {
 		const chars = '0123456789abcdefghijklmnopqrstuvwxyz';
 		let id;
@@ -553,13 +552,13 @@ Link main notes here
 	}
 
 	let currentId = ensureIndexNote().id;
-	// Toggled tag filters, saved in the file (settings.filterTags)
+	// Toggled tag filters (saved as settings.filterTags)
 	let selectedTags = new Set(settings.filterTags.split(' ').filter(Boolean));
 	const keepTagFilter = () => { settings.filterTags = [...selectedTags].sort(tagOrder).join(' '); };
 	// Tags shown: those in notes, plus toggled ones
 	const allTags = () => new Set([...db.flatMap(n => tagsOf(n.content)), ...selectedTags]);
 	let isEditing = false;
-	// Recently opened note ids, newest first (this session only)
+	// Visited note ids, newest first (not saved)
 	let visits = [];
 
 	const listEl = $get('note-list');
@@ -595,7 +594,7 @@ Link main notes here
 			.replace(/^---$/gm, '<hr>')
 			// Links set aside too: a #anchor in a URL isn't a tag
 			.replace(EXT_LINK_RE, (m, label, url) => keep(`<a href="${url.replace(/"/g, '%22')}" target="_blank" class="ext-link">${label}</a>`))
-			// WikiLinks: [[Title]], or [[id=xyz]] shown with that note's title
+			// WikiLinks: [[Title]] or [[id=xyz]] (shown by title)
 			.replace(WIKI_LINK_RE, (m, target) => {
 				const id = wikiLinkId(target);
 				const label = id ? db.find(n => n.id === id)?.title || id : target;
@@ -842,11 +841,28 @@ Link main notes here
 		toggleEdit();
 	}
 
-	function createNewNote(content) {
+	// Selection in the editor, or in the note view
+	function selectedText() {
+		if (isEditing) return editorEl.value.slice(editorEl.selectionStart, editorEl.selectionEnd);
+		const sel = getSelection();
+		return sel.rangeCount && viewerEl.contains(sel.anchorNode) && viewerEl.contains(sel.focusNode) ? sel.toString() : '';
+	}
+
+	// New note: the selection goes into it ({sel}); while editing it becomes a link to it.
+	// given: Tiddloid's text, used instead of the page's selection
+	function createNewNote(content, given) {
 		if (isLocked()) return;
-		const newNote = { id: newId(), updated: nowIso(), title: formatDate(settings.newTitle || t('newNoteTitle'), new Date()), content: typeof content === 'string' ? content : t('newNoteContent', { date: formatUpdated(nowIso()) }) };
-		db.unshift(newNote);
-		loadNote(newNote.id);
+		const id = newId();
+		if (typeof content !== 'string') {
+			const raw = given || selectedText(), sel = raw.trim();
+			if (sel && isEditing && !given) {
+				editorEl.setRangeText(raw.replace(sel, `[[id=${id}]]`)); // spaces around it stay
+				saveCurrentNote();
+			}
+			content = t('newNoteContent', { sel: sel || '...', date: formatUpdated(nowIso()) });
+		}
+		db.unshift({ id, updated: nowIso(), title: formatDate(settings.newTitle || t('newNoteTitle'), new Date()), content });
+		loadNote(id);
 		if (!isEditing) toggleEdit();
 	}
 
@@ -875,25 +891,22 @@ Link main notes here
 	// [[id=xyz]] -> "xyz"; null for a link by title
 	const wikiLinkId = target => /^id=(.+)$/.exec(target)?.[1].trim() || null;
 
-	// Opens by id or by title; a missing note is created
+	// A note made by a link to a missing one (not in a locked page); returns its id
+	function linkedNote(id, title) {
+		if (isLocked()) return null;
+		db.unshift({ id, updated: nowIso(), title, content: t('linkNoteContent', { title, sel: '...', date: formatUpdated(nowIso()) }) });
+		return id;
+	}
+
 	function followWikiLink(target) {
 		const id = wikiLinkId(target);
 		if (!id) return navigateTo(target);
-		if (!db.some(n => n.id === id)) {
-			if (isLocked()) return; // a locked page doesn't create notes
-			db.unshift({ id, updated: nowIso(), title: id, content: t('linkNoteContent', { title: id, date: formatUpdated(nowIso()) }) });
-		}
-		loadNote(id);
+		if (db.some(n => n.id === id) || linkedNote(id, id)) loadNote(id);
 	}
 
 	function navigateTo(title) {
-		let target = db.find(n => n.title.toLowerCase() === title.toLowerCase());
-		if (!target) {
-			if (isLocked()) return;
-			target = { id: newId(), updated: nowIso(), title: title, content: t('linkNoteContent', { title, date: formatUpdated(nowIso()) }) };
-			db.unshift(target);
-		}
-		loadNote(target.id);
+		const id = db.find(n => n.title.toLowerCase() === title.toLowerCase())?.id || linkedNote(newId(), title);
+		if (id) loadNote(id);
 	}
 
 	// Snapshot the parsed page, then render
@@ -906,13 +919,12 @@ Link main notes here
 			const link = e.target.closest('.wiki-link');
 			if (link) followWikiLink(link.dataset.link);
 		});
-		// The start note if it exists, else the index note
 		loadNote(db.some(n => n.id === settings.start) ? settings.start : currentId);
 	});
 //]]></script>
 <script id="wiki-hooks">//<![CDATA[
 	// === HOST HOOKS AND SAVING ===
-	// The main script calls only downloadSelf() and downloadText() from here
+	// Called from the main script: downloadSelf(), downloadText()
 
 	// === TW5 COMPATIBILITY (Tiddloid, TiddlyStow) ===
 	{
@@ -936,9 +948,9 @@ Link main notes here
 			});
 			return fields;
 		};
-		// Event sent by Tiddloid's <$navigator> widget calls
+		// Tiddloid's widget events
 		const handleTwEvent = e => {
-			if (e.type === 'tm-new-tiddler') createNewNote(String(e.param && e.param.text || '').trim());
+			if (e.type === 'tm-new-tiddler') createNewNote(null, String(e.param?.text || ''));
 			else if (e.type === 'tm-import-tiddlers') importTiddlers(JSON.parse(e.param), { quiet: true });
 		};
 		const BINARY_TYPE = /^(image\/(?!svg)|audio\/|video\/|application\/(pdf|octet-stream|zip))/;
@@ -972,8 +984,8 @@ Link main notes here
 	}
 
 	// === SAVING ===
-	// Savers work in order; each answers 'ok', 'stop' (on purpose, no message)
-	// or 'pass' (not for this page: next one), or throws (shown, stays unsaved)
+	// Savers in order; each answers 'ok', 'stop' (on purpose, quietly) or 'pass' (next one),
+	// or throws (shown, stays unsaved)
 	// When all pass, the page is downloaded.
 	const SAVERS = [saveWithTiddloid, saveWithCustomSaver, saveWithFSA, saveWithWebDAV];
 
@@ -1017,7 +1029,7 @@ Link main notes here
 		return new Promise((resolve, reject) => saver.save(html, 'save', err => (err ? reject(err) : resolve('ok'))));
 	}
 
-	// The wiki's own file (Chrome/Edge, file://), picked once in an Open dialog (docs/internals.md)
+	// The wiki's own file (Chrome/Edge, file://): picked once in an Open dialog
 	let saveFileHandle = null;
 	const SAVE_FILE_KEY = location.href.split('#')[0];
 	const canSaveToFile = () => location.protocol === 'file:' && typeof window.showOpenFilePicker === 'function';
@@ -1069,7 +1081,7 @@ Link main notes here
 		return 'ok';
 	}
 
-	// HTTP PUT (TiddlyStow v2, WebDAV, serve.py) if OPTIONS answers "dav" (checked once)
+	// HTTP PUT (TiddlyStow v2, WebDAV, serve.py) if OPTIONS says "dav"
 	let webdavUrl; // undefined: not checked yet; null: no WebDAV here
 	async function saveWithWebDAV(html) {
 		if (!/^https?:$/.test(location.protocol)) return 'pass';
