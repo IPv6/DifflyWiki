@@ -32,7 +32,7 @@ The vault comes right after `<meta charset>`: the charset tag must stay within t
 
   Characters XML 1.0 can't hold are dropped, and `\r` in attributes is written as `&#13;`.
 - **Hand-written notes** (an editor, xmlstarlet …) may lack parts. A missing or repeated `id` gets a new one, a missing `updated` is now, a missing title is "Untitled", missing content is empty. The next save writes them out complete.
-- **Ids** of new notes: `zzz_<seconds since 1970>_<5 random characters from 0-9a-z>`. Dates are ISO 8601 UTC.
+- **Ids** of new notes: `zz<seconds since 1970>_<5 random characters from 0-9a-z>`. Dates are ISO 8601 UTC.
 
 ## The file is also XML
 

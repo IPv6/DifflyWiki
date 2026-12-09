@@ -512,14 +512,14 @@ Link main notes here
 	const changeSignature = () => db.map(n => n.id + '\u0000' + n.updated).sort().join('\n') + '\n' + JSON.stringify(settings);
 	let savedSignature = changeSignature(); // before .index may be created
 
-	// Dates: ISO 8601 UTC. New ids: zzz_<unixstamp>_<5 chars>
+	// Dates: ISO 8601 UTC. New ids: zz<unixstamp>_<5 chars>
 	function newId(notes = db) {
 		const chars = '0123456789abcdefghijklmnopqrstuvwxyz';
 		let id;
 		do {
 			let rnd = '';
 			for (let i = 0; i < 5; i++) rnd += chars[Math.floor(Math.random() * chars.length)];
-			id = `zzz_${Math.floor(Date.now() / 1000)}_${rnd}`;
+			id = `zz${Math.floor(Date.now() / 1000)}_${rnd}`;
 		} while (notes.some(n => n.id === id));
 		return id;
 	}

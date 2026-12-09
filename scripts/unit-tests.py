@@ -200,10 +200,10 @@ await check('tab title: open note, then the wiki title', () => eq(document.title
 
 resetTags();  // the wiki may have been saved with a tag filter on; the tests need the full list
 
-await check('notes: a new note opens in edit mode with a zzz_ id', () => {
+await check('notes: a new note opens in edit mode with a zz id', () => {
   createNewNote();
   const n = db[0];
-  return isEditing && currentId === n.id && /^zzz_\d{10}_[0-9a-z]{5}$/.test(n.id) && n.content.includes('#draft') || n;
+  return isEditing && currentId === n.id && /^zz\d{10}_[0-9a-z]{5}$/.test(n.id) && n.content.includes('#draft') || n;
 });
 const aId = currentId;
 await check('notes: editing title and text updates the note', () => {
@@ -290,7 +290,7 @@ await check('settings: invalid values fall back to defaults', () => {
 await check('vault: missing id, date, title, content and repeated ids are filled in', () => {
   const n = vaultOf('<vault version="1"><note><title>T</title></note><note id="x" updated="2026-01-01T00:00:00Z"><content>c</content></note>'
     + '<note id="x"><title>Dup</title></note></vault>').notes;
-  return n.length === 3 && /^zzz_/.test(n[0].id) && n[0].updated && n[0].content === '' && n[1].title === t('untitled') && n[2].id !== 'x' || n;
+  return n.length === 3 && /^zz/.test(n[0].id) && n[0].updated && n[0].content === '' && n[1].title === t('untitled') && n[2].id !== 'x' || n;
 });
 await check('vault: note text survives ]]>, <\/script>, </vault> and <\!--', () => {
   const text = 'a ]]> b <\/script> c\n</vault>\n<\!-- d -->';
@@ -316,7 +316,7 @@ await check('json import: replaces by id, adds new ids, skips $:/ tiddlers', () 
   importJson(JSON.stringify([{ title: 'Imported', text: ' x ', id: aId, modified: '20260101120000000' },
                              { title: 'No id', text: 'y' }, { title: '$:/sys', text: 'z' }]));
   const a = note(aId), added = db.find(n => n.title === 'No id');
-  return a.title === 'Imported' && a.content === 'x' && a.updated === '2026-01-01T12:00:00Z' && added && /^zzz_/.test(added.id)
+  return a.title === 'Imported' && a.content === 'x' && a.updated === '2026-01-01T12:00:00Z' && added && /^zz/.test(added.id)
     && /1\D+1\D+1/.test(lastAlert) || { a, lastAlert };
 });
 
