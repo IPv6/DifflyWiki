@@ -19,3 +19,8 @@ The wiki file itself is never changed.
 
 * Chrome or Chromium, and Firefox: missing browsers and tools are listed at the start, and their tests are skipped
 * Made on macOS, should work on Linux. On Windows it is untested, and Firefox's helper processes may stay running after the tests
+
+## Other tests
+* Tested with Tiddloid v2.5.4: in-place save, exit warning, share-to-wiki
+* Tested with TiddlyStow v1: in-place save (open the wiki file there; Save writes straight back into that file)
+* Tested with TiddlyStow v2: in-place save. Save sends an HTTP PUT to the wiki's own URL, like TiddlyWiki's PUT saver (same as WebDAV servers)

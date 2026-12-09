@@ -41,12 +41,10 @@ Save writes the wiki back into its own file when it can, and downloads a copy ot
 * Tags: filter the note list by tags (always sorted A-Z); the selected filter is saved in the file
 * Tags: tag-like words inside code and links are not counted as tags
 * Index note: the note with the fixed id `.index`, recreated if missing; it opens first unless `start` defined (see [docs/customisation.md](docs/customisation.md))
-* Works with [TiddlyStow v1](https://btheado.github.io/tiddlystow/) and [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2)
-  * Tested with v1: in-place save (open the wiki file there; Save writes straight back into that file)
-  * v1 requires a browser with the File System Access API, e.g. Chrome, Edge
-  * Tested with v2: in-place save. Save sends an HTTP PUT to the wiki's own URL, like TiddlyWiki's PUT saver (same as WebDAV servers)
+* Works with [Timimi-D](https://github.com/IPv6/Timimi-D), [TiddlyStow v1](https://btheado.github.io/tiddlystow/) and [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2)
+  * Timimi-D works in all modern browsers
+  * TiddlyStow v1 requires a browser with the File System Access API, e.g. Chrome, Edge
 * Works in [Tiddloid](https://github.com/donmor/Tiddloid) (Android)
-  * Tested with v2.5.4: in-place save, exit warning, share-to-wiki
   * Reports the Index note's title and content as the wiki name and description
 * Internals: how the file works and why is described in [docs/internals.md](docs/internals.md)
   * Unlike FeatherWiki and TiddlyWiki 5 (which store content as a JSON string), DifflyWiki uses an XML vault inside an XHTML file. In some ways, it resembles TiddlyWiki Classic, but with improvements
