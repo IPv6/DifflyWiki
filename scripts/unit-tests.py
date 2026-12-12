@@ -243,6 +243,13 @@ await check('wikilinks: [[id=...]] shows the title, opens or creates by id', () 
 });
 
 await check('tags: code and links are not tags', () => eq(tagsOf('`#a` [[C# b]] [x](https://e.com/#c) #d'), ['#d']));
+await check('tags: # after other characters (URLs, words) is not a tag', () =>
+  eq(tagsOf('https:a.b.com#u1 https:a.b.com/#u2 https:a.b.com?#u3 C#sharp\n#first (#paren #ok\t#tab'), ['#first', '#ok', '#tab']));
+await check('tags: shown the same where markup surrounds them', () => {
+  const text = '## #head\n**#bold** * #bullet\n[x](https://e.com/#c)#glued a.com/#url';
+  const shown = [...new DOMParser().parseFromString(parseMarkdown(text), 'text/html').querySelectorAll('.wiki-tag')].map(e => e.textContent);
+  return eq(shown, tagsOf(text)) === true && eq(shown, ['#head', '#bullet']) === true || { shown, counted: tagsOf(text) };
+});
 await check('tags: tag list is sorted and filters the note list', () => {
   renderList();
   const cloud = [...tagCloudEl.querySelectorAll('.tag-btn')].map(e => e.textContent);

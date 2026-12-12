@@ -42,7 +42,7 @@ Link main notes here
 </vault>
 </script>
 
-<title>DifflyWiki~v1.10</title>
+<title>DifflyWiki~v1.11</title>
 <meta name="application-name" content="DifflyWiki" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <style id="wiki-theme">/*<![CDATA[*/
@@ -288,8 +288,8 @@ Link main notes here
 			? new XMLSerializer().serializeToString(node) : node.textContent).join('');
 	}
 
-	// #tag, #tag-with-dashes, #tag_with_underscores
-	const TAG_RE = /#[\w가-힣]+(?:-[\w가-힣]+)*/g;
+	// #tag, #tag-with-dashes, #tag_with_underscores; not a.com/#x
+	const TAG_RE = /(?<!\S)#[\w가-힣]+(?:-[\w가-힣]+)*/g;
 	const ONE_TAG_RE = new RegExp(`^${TAG_RE.source}$`);
 	const isTagList = v => v === '' || v.split(' ').every(tag => ONE_TAG_RE.test(tag));
 	// Tag order everywhere: A-Z ignoring case, then exact text
@@ -576,7 +576,7 @@ Link main notes here
 	const escHtml = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 	// Tags of a note, ignoring code and links
 	const tagsOf = text => [CODE_BLOCK_RE, INLINE_CODE_RE, EXT_LINK_RE, WIKI_LINK_RE]
-		.reduce((rest, re) => rest.replace(re, ' '), text).match(TAG_RE) || [];
+		.reduce((rest, re) => rest.replace(re, '\uE000'), text).match(TAG_RE) || [];
 
 	function parseMarkdown(text) {
 		if (!text) return "";
@@ -586,13 +586,7 @@ Link main notes here
 		return text
 			.replace(CODE_BLOCK_RE, (m, code) => keep(`<pre><code>${escHtml(code.replace(/\n$/, ''))}</code></pre>`))
 			.replace(INLINE_CODE_RE, (m, code) => keep(`<code>${escHtml(code)}</code>`))
-			.replace(/^# (.*$)/gim, '<h1>$1</h1>')
-			.replace(/^## (.*$)/gim, '<h2>$1</h2>')
-			.replace(/^\* (.*$)/gim, '• $1')                   // bullets first: their "* " is not emphasis
-			.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')   // bold before italic, so ** isn't split
-			.replace(/\*([^*\s](?:[^*\n]*[^*\s])?)\*/g, '<i>$1</i>') // *x* but not "a * b * c"
-			.replace(/^---$/gm, '<hr>')
-			// Links set aside too: a #anchor in a URL isn't a tag
+			// Links set aside too
 			.replace(EXT_LINK_RE, (m, label, url) => keep(`<a href="${url.replace(/"/g, '%22')}" target="_blank" class="ext-link">${label}</a>`))
 			// WikiLinks: [[Title]] or [[id=xyz]] (shown by title)
 			.replace(WIKI_LINK_RE, (m, target) => {
@@ -600,7 +594,13 @@ Link main notes here
 				const label = id ? db.find(n => n.id === id)?.title || id : target;
 				return keep(`<span class="wiki-link" data-link="${escHtml(target).replace(/"/g, '&quot;')}">${label}</span>`);
 			})
-			.replace(TAG_RE, '<span class="wiki-tag">$&</span>')
+			.replace(TAG_RE, '<span class="wiki-tag">$&</span>') // before markup adds '>'
+			.replace(/^# (.*$)/gim, '<h1>$1</h1>')
+			.replace(/^## (.*$)/gim, '<h2>$1</h2>')
+			.replace(/^\* (.*$)/gim, '• $1')                   // bullets first: their "* " is not emphasis
+			.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')   // bold before italic, so ** isn't split
+			.replace(/\*([^*\s](?:[^*\n]*[^*\s])?)\*/g, '<i>$1</i>') // *x* but not "a * b * c"
+			.replace(/^---$/gm, '<hr>')
 			.replace(/\n/g, '<br>')
 			.replace(/\uE000(\d+)\uE001/g, (m, i) => stash[i]);
 	}
