@@ -42,7 +42,7 @@ Link main notes here
 </vault>
 </script>
 
-<title>DifflyWiki~v1.11</title>
+<title>DifflyWiki~v1.12</title>
 <meta name="application-name" content="DifflyWiki" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <style id="wiki-theme">/*<![CDATA[*/
@@ -62,7 +62,8 @@ Link main notes here
 	.note-controls { display: flex; gap: 6px; padding-top: 6px; }
 	.icon-btn { background: none; border: none; cursor: pointer; padding: 4px; line-height: 0; font-size: 0; color: var(--faint); border-radius: 3px; }
 	@media (hover: hover) { .icon-btn:hover { color: #666; } }
-	#edit-btn.editing { color: var(--text); }
+	.editing { color: var(--text); }
+	.editing ~ #close-btn, :not(.editing) + #delete-btn { display: none; }
 	.icon-btn::before { content: ''; display: block; width: 28px; height: 28px; background: currentColor; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
 	.ic-edit { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M15.5 4.5l4 4L9 19l-5 1 1-5zM13.5 6.5l4 4'/></svg>"); }
 	.ic-edit.editing { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M4.5 12.5l5 5 10-11'/></svg>"); }
@@ -107,7 +108,7 @@ Link main notes here
 	#settings-btn::before { width: 25.6px; height: 25.6px; }
 	.page-icons .icon-btn.on::before { color: #555; }
 	[hidden] { display: none !important; }
-	.locked .page-controls, .locked #settings-panel, .locked #edit-btn, .locked #delete-btn { display: none !important; }
+	.locked .page-controls, .locked #settings-panel, .locked #edit-btn { display: none !important; }
 	.settings { display: grid; gap: 8px; margin: 0 0 14px; padding: 10px 12px; font-size: 0.85em; background: #fff; border: 1px solid var(--rule); border-radius: 4px; }
 	.settings label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 	.settings label.check { justify-content: flex-start; }
@@ -496,7 +497,7 @@ Link main notes here
 
 	// === STATE && UI ===
 	let { notes: db, settings } = loadVault($get(VAULT_ID));
-	// Address settings (#start=setup&locked=true): this visit only, unless changed later
+	// Address settings (#start=setup&locked=true): for this visit, unless changed
 	const fileSettings = { ...settings }, addressSettings = {};
 	for (const pair of location.hash.slice(1).split('&')) {
 		const at = pair.indexOf('=');
@@ -848,8 +849,8 @@ Link main notes here
 		return sel.rangeCount && viewerEl.contains(sel.anchorNode) && viewerEl.contains(sel.focusNode) ? sel.toString() : '';
 	}
 
-	// New note: the selection goes into it ({sel}); while editing it becomes a link to it.
-	// given: Tiddloid's text, used instead of the page's selection
+	// New note from the selection ({sel}); in the editor that becomes a link to it
+	// given: Tiddloid's text, instead of the selection
 	function createNewNote(content, given) {
 		if (isLocked()) return;
 		const id = newId();
@@ -891,7 +892,7 @@ Link main notes here
 	// [[id=xyz]] -> "xyz"; null for a link by title
 	const wikiLinkId = target => /^id=(.+)$/.exec(target)?.[1].trim() || null;
 
-	// A note made by a link to a missing one (not in a locked page); returns its id
+	// A note made by a link to a missing one (not when locked); returns its id
 	function linkedNote(id, title) {
 		if (isLocked()) return null;
 		db.unshift({ id, updated: nowIso(), title, content: t('linkNoteContent', { title, sel: '...', date: formatUpdated(nowIso()) }) });

@@ -406,6 +406,16 @@ await check('locked: read-only page without editing controls, notes cannot chang
   r.unlocked = shown('edit-btn') && shown('export-btn');
   return Object.values(r).every(Boolean) || r;
 });
+await check('buttons: edit and close when reading, done and delete when editing', () => {
+  const visible = () => ['edit-btn', 'delete-btn', 'close-btn'].filter(id => $get(id).offsetParent !== null).join();
+  if (isEditing) toggleEdit();
+  loadNote(aId);
+  const r = { reading: visible() };
+  toggleEdit(); r.editing = visible(); toggleEdit();
+  loadNote(I_ID); r.indexReading = visible();
+  toggleEdit(); r.indexEditing = visible(); toggleEdit();
+  return eq(r, { reading: 'edit-btn,close-btn', editing: 'edit-btn,delete-btn', indexReading: 'edit-btn', indexEditing: 'edit-btn' }) === true || r;
+});
 await check('delete: removes the note, opens the index note for reading', () => {
   loadNote(aId); toggleEdit(); deleteCurrentNote();
   return !note(aId) && currentId === I_ID && !isEditing || { currentId, isEditing };
