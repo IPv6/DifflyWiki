@@ -11,7 +11,7 @@ This is a **zero-dependency, single-file HTML wiki** with Markdown support
 # Markdown features
 ## Status: partial
 
-* 🔗 Internal link: [[Index]] or [[id=.index]]
+* 🔗 Internal link: [[Index]] or [[id:.index]]
 * 🌐 External link + tag: [GitHub](https://github.com/IPv6/DifflyWiki) #github
 * Html <u>also can be used</u> (warning: <span style="color: red;">no sanitization</span>)
 
@@ -42,7 +42,7 @@ Link main notes here
 </vault>
 </script>
 
-<title>DifflyWiki~v1.12</title>
+<title>DifflyWiki~v1.13</title>
 <meta name="application-name" content="DifflyWiki" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <style id="wiki-theme">/*<![CDATA[*/
@@ -573,7 +573,7 @@ Link main notes here
 	const CODE_BLOCK_RE = /^```[^\n]*\n([\s\S]*?)^```[ \t]*$/gm; // ```lang ... ``` on their own lines
 	const INLINE_CODE_RE = /`([^`\n]+)`/g;
 	const EXT_LINK_RE = /\[([^\]]+)\]\((https?:\/\/[^\s]+)\)/g; // [label](https://...)
-	const WIKI_LINK_RE = /\[\[(.*?)\]\]/g;                       // [[Title]] or [[id=xyz]]
+	const WIKI_LINK_RE = /\[\[(.*?)\]\]/g;                       // [[Title]] or [[id:xyz]]
 	const escHtml = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 	// Tags of a note, ignoring code and links
 	const tagsOf = text => [CODE_BLOCK_RE, INLINE_CODE_RE, EXT_LINK_RE, WIKI_LINK_RE]
@@ -589,7 +589,7 @@ Link main notes here
 			.replace(INLINE_CODE_RE, (m, code) => keep(`<code>${escHtml(code)}</code>`))
 			// Links set aside too
 			.replace(EXT_LINK_RE, (m, label, url) => keep(`<a href="${url.replace(/"/g, '%22')}" target="_blank" class="ext-link">${label}</a>`))
-			// WikiLinks: [[Title]] or [[id=xyz]] (shown by title)
+			// WikiLinks: [[Title]] or [[id:xyz]] (shown by title)
 			.replace(WIKI_LINK_RE, (m, target) => {
 				const id = wikiLinkId(target);
 				const label = id ? db.find(n => n.id === id)?.title || id : target;
@@ -857,7 +857,7 @@ Link main notes here
 		if (typeof content !== 'string') {
 			const raw = given || selectedText(), sel = raw.trim();
 			if (sel && isEditing && !given) {
-				editorEl.setRangeText(raw.replace(sel, `[[id=${id}]]`)); // spaces around it stay
+				editorEl.setRangeText(raw.replace(sel, `[[id:${id}]]`)); // spaces around it stay
 				saveCurrentNote();
 			}
 			content = t('newNoteContent', { sel: sel || '...', date: formatUpdated(nowIso()) });
@@ -889,8 +889,8 @@ Link main notes here
 		loadNote(prev);
 	}
 
-	// [[id=xyz]] -> "xyz"; null for a link by title
-	const wikiLinkId = target => /^id=(.+)$/.exec(target)?.[1].trim() || null;
+	// [[id:xyz]] -> "xyz"; null for a link by title
+	const wikiLinkId = target => /^id:(.+)$/.exec(target)?.[1].trim() || null;
 
 	// A note made by a link to a missing one (not when locked); returns its id
 	function linkedNote(id, title) {

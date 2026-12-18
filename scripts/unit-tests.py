@@ -230,8 +230,8 @@ await check('wikilinks: [[Title]] creates a missing note and opens it', () => {
   const n = db.find(x => x.title === 'Beta');
   return n && currentId === n.id || 'Beta not opened';
 });
-await check('wikilinks: [[id=...]] shows the title, opens or creates by id', () => {
-  db.push({ id: 'doc-02', updated: '2026-01-02T00:00:00Z', title: 'Setup', content: "[[id=doc-02]] [[id=doc-99]] [[It's here]]" });
+await check('wikilinks: [[id:...]] shows the title, opens or creates by id', () => {
+  db.push({ id: 'doc-02', updated: '2026-01-02T00:00:00Z', title: 'Setup', content: "[[id:doc-02]] [[id:doc-99]] [[It's here]] [[id=doc-02]]" });
   loadNote('doc-02');
   const labels = [...viewerEl.querySelectorAll('.wiki-link')].map(l => l.textContent);
   viewerEl.querySelectorAll('.wiki-link')[1].click();
@@ -239,7 +239,7 @@ await check('wikilinks: [[id=...]] shows the title, opens or creates by id', () 
   loadNote('doc-02');
   viewerEl.querySelectorAll('.wiki-link')[2].click();
   const apostrophe = note(currentId)?.title === "It's here";
-  return eq(labels, ['Setup', 'doc-99', "It's here"]) === true && created && apostrophe || { labels, created, apostrophe };
+  return eq(labels, ['Setup', 'doc-99', "It's here", 'id=doc-02']) === true && created && apostrophe || { labels, created, apostrophe };
 });
 
 await check('tags: code and links are not tags', () => eq(tagsOf('`#a` [[C# b]] [x](https://e.com/#c) #d'), ['#d']));
@@ -343,7 +343,7 @@ await check('tiddloid: "New tiddler" while editing (empty text) turns the select
   db.unshift({ id: 'tl-src', updated: '2026-01-01T00:00:00Z', title: 'TL', content: 'one TWO three' });
   loadNote('tl-src'); toggleEdit(); editorEl.setSelectionRange(4, 7);
   $tw.wiki.makeWidget().children[0].children[0].dispatchEvent({ type: 'tm-new-tiddler', param: { text: '' } });
-  const made = db[0], ok = note('tl-src').content === `one [[id=${made.id}]] three` && made.content.startsWith('TWO #draft');
+  const made = db[0], ok = note('tl-src').content === `one [[id:${made.id}]] three` && made.content.startsWith('TWO #draft');
   toggleEdit();
   return ok || { src: note('tl-src').content, made: made.content };
 });
@@ -378,7 +378,7 @@ await check('new note: selected text goes into it; in the editor it becomes a li
   editorEl.setSelectionRange(5, 13);  // " PICKME "
   createNewNote();
   const made = db[0];
-  r.fromEditor = note('sel-src').content === `alpha [[id=${made.id}]] omega` && made.content.startsWith('PICKME #draft')
+  r.fromEditor = note('sel-src').content === `alpha [[id:${made.id}]] omega` && made.content.startsWith('PICKME #draft')
     && currentId === made.id && isEditing;
   // nothing selected, and a note created by a link: "..."
   editorEl.setSelectionRange(0, 0);
@@ -397,7 +397,7 @@ await check('locked: read-only page without editing controls, notes cannot chang
   r.controlsHidden = !shown('edit-btn') && !shown('delete-btn') && !shown('export-btn') && !shown('settings-btn');
   r.closeStays = shown('close-btn');
   toggleEdit(); r.noEditing = !isEditing;
-  createNewNote('x'); deleteCurrentNote(); navigateTo('No such note 123'); followWikiLink('id=no-such-id');
+  createNewNote('x'); deleteCurrentNote(); navigateTo('No such note 123'); followWikiLink('id:no-such-id');
   importTiddlers([{ title: 'imported', text: 'x' }], { quiet: true });
   r.notesUnchanged = db.length === count;
   r.neverUnsaved = !hasUnsavedChanges();
